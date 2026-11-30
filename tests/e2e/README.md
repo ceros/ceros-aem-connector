@@ -1,0 +1,152 @@
+# End-to-end tests
+
+Playwright tests for the Ceros Flex component in the AEM author environment, run against
+a local AEM author instance.
+
+**The specs are not run in CI.** They need a running AEM author, a browser and network
+access to a Ceros environment. See [CI](#ci) below.
+
+## Layout
+
+```
+constants/   timeout tiers, AEM paths, component vocabulary
+fixtures/    the fixture chain and the barrel every spec imports
+pages/       page objects: locators and readiness waits, no assertions
+actions/     multi-step workflows composed from page objects
+utils/       REST client, environment helpers
+tests/       specs
+scripts/     bootstrap-aem.sh
+```
+
+## Prerequisites
+
+**The suite does not provision AEM.** It expects a local SDK author already running with
+this project deployed, because standing one up is a one-off that belongs with the AEM
+project, not with a test run. Bring one up first, then:
+
+```bash
+npm install                    # here (tests/e2e)
+npx playwright install chrome  # here; the suite runs on installed Google Chrome
+bash scripts/bootstrap-aem.sh  # prepares .env and the author
+npm test
+```
+
+`bootstrap-aem.sh` does three things:
+
+1. Writes `.env` from `.env.example` if it is absent, then loads it.
+2. Checks that the author answers, that `/apps/connectors/ceros/components/cerosflex`
+   exists, and that the site and template named in `.env` exist. If any fails, the project
+   has not been deployed to that author yet.
+3. When `E2E_CEROS_API_KEY` is set, writes the experience picker's OSGi config (API key,
+   API host and view host, derived from `E2E_CEROS_ENV`) through the Felix web console.
+
+So it is not read-only: step 3 changes the author's configuration. It targets a local SDK
+author only, because AEM as a Cloud Service has no web console.
+
+The specs resolve real Ceros experience URLs, so whatever runs the suite must reach the
+`E2E_CEROS_ENV` environment's hosts.
+
+## What the specs cover
+
+- `delivery-mode-config`: the dialog's chained selects, URL validation and save.
+- `place-component`: an author inserts the component through Insert into an empty container.
+- `experience-picker`: Browse lists the account's experiences, and picking one stores its manifest.
+- `published-render`: fetch, inline and embed each render the experience with `wcmmode=disabled`, AEM's View as Published.
+- `platform-contract`: a tripwire for the AEM hooks the other specs rely on.
+
+## Running
+
+```bash
+npm test                                    # everything
+npx playwright test --project=aem-author    # the test project; global setup signs in first
+npx playwright test --grep @dialog          # filter by tag
+npm run type-check
+npm run lint
+npm run format:check
+```
+
+## Environment variables
+
+`.env.example` is the template. Copy it to `.env` (gitignored) and the defaults target a
+local author. Real environment variables take precedence over the file.
+
+`E2E_AEM_SITE_ROOT` and `E2E_AEM_PAGE_TEMPLATE` can be any site whose template allows the
+Ceros Flex component, for example an AEM Project Archetype site. Bootstrap writes
+`E2E_CEROS_API_KEY` into the author's "Ceros Flex API Service" OSGi config; unset, the
+picker spec skips.
+
+Login is once-per-run: global setup signs in with `E2E_AEM_USER` / `E2E_AEM_PASSWORD` and
+persists the session, which authenticates both the browser and the REST calls.
+
+| Variable                            | Default                     | Purpose                                                                |
+| ----------------------------------- | --------------------------- | ---------------------------------------------------------------------- |
+| `BASE_URL`                          | `http://localhost:4502`     | The AEM author. `http`, not `https`: a local author serves plain HTTP. |
+| `E2E_AEM_USER` / `E2E_AEM_PASSWORD` | `admin` / `admin`           | The SDK quickstart's local defaults.                                   |
+| `E2E_AEM_SITE_ROOT`                 | none                        | The site test pages are created under. No default.                     |
+| `E2E_AEM_PAGE_TEMPLATE`             | none                        | That site's editable template. No default.                             |
+| `E2E_CEROS_ENV`                     | `latest`                    | The Ceros dev environment; the experience URLs derive from it.         |
+| `E2E_CEROS_API_KEY`                 | none                        | Bearer key for that env (a secret). Only the picker spec needs it.     |
+| `E2E_TIMEOUT_*`                     | see `constants/timeouts.ts` | Override any timeout tier, in milliseconds.                            |
+
+## Conventions
+
+- Specs import `test` and `expect` from `@fixtures/fixtures`, never from `@playwright/test`.
+- Page objects declare `readonly` locators in the constructor and hold no assertions,
+  only readiness waits. Behaviour is asserted in specs, and lint enforces it.
+- Multi-step workflows live in `actions/`, wrapped in `test.step()`.
+- Test pages are created per test and deleted in teardown. The site they go under is the
+  one location supplied by the environment. Existing pages are never edited.
+- No numeric timeout literals and no `waitForTimeout`. Use `TIMEOUTS` from `@constants/timeouts`.
+- Tag every `test.describe` from `@utils/test-tags`.
+- Prefer `getByRole` and `getByLabel`; fall back to a structural selector only where the
+  markup offers nothing better, and say why.
+
+Two things are AEM-specific and worth knowing before adding a spec:
+
+**Coral selects do not respond to `selectOption()`.** Granite renders a select as a
+`<coral-select>` custom element whose visible control is a button plus an overlay list,
+with the native `<select>` hidden inside. Setting the native value also skips the events
+the component's show/hide handler listens for, so dependent fields stay hidden and a test
+would pass against a dialog no author could have reached. Drive it through
+`pages/modules/coral-select.ts`, which clicks the way an author does.
+
+**The canvas is an iframe, the chrome is not.** Authored content renders inside
+`#ContentFrame`, same-origin with the author, while the edit toolbar and every dialog live
+in the top document. `EditorCanvas` exposes both.
+
+## Selector stability
+
+AEM ships no official Playwright test utilities, so every platform hook here is chosen
+rather than supplied. They fall into three tiers, and the
+tier is worth knowing before trusting a green run across an SDK upgrade.
+
+**Tier 1, the component's own contract.** Field names (`./cerosMode`, `./manifestUrl`,
+`./cerosInlineType`, `./cerosInlineHeight`), the `granite:class` hooks
+(`.cerosflex-mode-toggle`, `.cerosflex-inline-type-toggle`), the `.cmp-cerosflex__*`
+markup and `/bin/ceros/validate-manifest-url`. All declared in this repo. An AEM upgrade
+cannot move them; only a change here can, and then the test should fail.
+
+**Tier 2, standards.** `[role="dialog"]`, `[role="option"]`, `aria-haspopup="listbox"`,
+`aria-controls`. Used in preference to Coral's element names and its internal `handle`
+attribute wherever the accessible markup allows, so a Coral template rewrite does not
+reach us.
+
+**Tier 3, AEM platform internals.** `#ContentFrame`, `.cq-Overlay[data-path]`,
+`#EditableToolbar`, `[data-action="CONFIGURE"]`, `[data-action="INSERT"]`,
+`coral-dialog.InsertComponentDialog`, `.cq-dialog-submit`, and the login
+form's `#username` / `#password` / `#submit-button`. Undocumented as a contract but
+long-lived across Touch UI, and Adobe's own AEM Project Archetype `ui.tests` use the same
+login ids and the same CSRF token plus Referer approach (`/libs/granite/csrf/token.json`). These are the ones an SDK upgrade could break.
+
+Tier 3 is deliberately confined to `pages/modules/editor-canvas.ts`, `global-setup.ts`,
+`pages/modules/insert-component-dialog.ts` and the dialog's submit locator, so an upgrade that moves them is a small, findable edit
+rather than a sweep. Note that the SDK is not pinned to what the connector targets: the
+project pins `aem.sdk.api` to a March build while a local author usually runs a newer
+quickstart, so a Tier 3 break is the first thing to suspect after an SDK refresh.
+
+## CI
+
+`.github/workflows/e2e-lint.yml` runs the type-check, lint and format checks for this
+folder only. The specs themselves need an AEM author, which a public runner cannot
+provision: the AEM SDK is Adobe-licensed and needs a signed-in download. So they run
+locally.

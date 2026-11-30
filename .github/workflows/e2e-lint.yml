@@ -1,0 +1,41 @@
+name: E2E lint
+
+on:
+  pull_request:
+    paths: ['tests/e2e/**', '.github/workflows/e2e-lint.yml']
+  push:
+    branches: [main]
+    paths: ['tests/e2e/**', '.github/workflows/e2e-lint.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: tests/e2e
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
