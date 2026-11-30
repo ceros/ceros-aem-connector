@@ -13,9 +13,11 @@ if [ ! -f "$ENV_FILE" ]; then
   cp "$DIR/.env.example" "$ENV_FILE"
   pass "Wrote .env from .env.example"
 fi
-# Real environment variables win over the file, as they do for the suite.
-while IFS='=' read -r key value; do
-  [[ -z "$key" || "$key" == \#* ]] && continue
+# Read like dotenv: real environment variables win, surrounding quotes are dropped, and
+# a last line without a newline still counts.
+while IFS='=' read -r key value || [ -n "$key" ]; do
+  [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+  [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]] && value="${BASH_REMATCH[1]}"
   [ -z "${!key:-}" ] && export "$key=$value"
 done < "$ENV_FILE"
 

@@ -18,11 +18,13 @@ export class ExperiencePicker {
     this.searchInput = this.root.locator('.cerosflex-browse-search').describe('picker filter')
   }
 
-  /** An experience row, matched on its displayed name. */
+  /** An experience row, matched exactly on its displayed name so a copy cannot also match. */
   experience(name: string): Locator {
     return this.root
       .locator('.cerosflex-browse-exp')
-      .filter({ has: this.page.locator('.cerosflex-browse-exp-name', { hasText: name }) })
+      .filter({
+        has: this.page.locator('.cerosflex-browse-exp-name').getByText(name, { exact: true }),
+      })
       .describe(`picker experience: ${name}`)
   }
 
