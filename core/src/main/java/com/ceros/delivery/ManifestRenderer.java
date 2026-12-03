@@ -57,12 +57,21 @@ public final class ManifestRenderer {
         }
 
         // Web fonts are prepended so they preload before any SSR style.
+        // External fonts (Google Fonts) carry a stylesheet url; uploaded custom
+        // fonts arrive inline, with the @font-face CSS in src.content and no url.
+        // Inline font faces lead the inline styles so they are declared before
+        // the brand kit rules that reference them.
         List<CssLink> fonts = new ArrayList<>();
+        List<String> inlineStyles = new ArrayList<>();
         for (CerosManifestV1.AssetEntry entry : manifest.getAssets()) {
-            if ("webfont".equals(entry.getType())
-                    && entry.getSrc() != null
-                    && entry.getSrc().getUrl() != null) {
-                fonts.add(new CssLink(entry.getSrc().getUrl(), entry.getSrc().getIntegrity()));
+            if (!"webfont".equals(entry.getType()) || entry.getSrc() == null) {
+                continue;
+            }
+            CerosManifestV1.AssetSource src = entry.getSrc();
+            if (src.getUrl() != null) {
+                fonts.add(new CssLink(src.getUrl(), src.getIntegrity()));
+            } else if (src.getContent() != null && !src.getContent().isEmpty()) {
+                inlineStyles.add(src.getContent());
             }
         }
         if (!fonts.isEmpty()) {
@@ -72,7 +81,6 @@ public final class ManifestRenderer {
 
         // type="style" assets carry the brand kit — the design tokens (colours)
         // and text-style rules (fonts) the experience needs to render correctly.
-        List<String> inlineStyles = new ArrayList<>();
         for (CerosManifestV1.AssetEntry entry : manifest.getAssets()) {
             if (!"style".equals(entry.getType()) || entry.getSrc() == null) {
                 continue;
