@@ -16,6 +16,7 @@ actions/     multi-step workflows composed from page objects
 utils/       REST client, environment helpers
 tests/       specs
 scripts/     bootstrap-aem.sh
+data/        a real Ceros HTML export, the HTML Import input
 ```
 
 ## Prerequisites
@@ -54,8 +55,8 @@ The specs resolve real Ceros experience URLs, so whatever runs the suite must re
 - `experience-picker`: Browse lists the account's experiences, and picking one stores its manifest.
   A failed load shows an error, and with no key Browse is not offered.
 - `published-render`: fetch, inline and embed each render the experience with `wcmmode=disabled`, AEM's View as Published.
-- `stored-copies`: Store fetches a copy into the DAM, and the published page renders it with
-  every host but AEM blocked.
+- `stored-copies`: Store fetches a copy into the DAM and HTML Import unpacks an export there.
+  Either way the published page renders it with every host but AEM blocked.
 - `platform-contract`: a tripwire for the AEM hooks the other specs rely on.
 
 ## Running
