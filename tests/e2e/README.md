@@ -48,10 +48,14 @@ The specs resolve real Ceros experience URLs, so whatever runs the suite must re
 
 ## What the specs cover
 
-- `delivery-mode-config`: the dialog's chained selects, URL validation and save.
+- `delivery-mode-config`: the dialog's chained selects, URL validation and save, and the
+  analytics switch opening the way a component saved before it renders.
 - `place-component`: an author inserts the component through Insert into an empty container.
 - `experience-picker`: Browse lists the account's experiences, and picking one stores its manifest.
+  A failed load shows an error, and with no key Browse is not offered.
 - `published-render`: fetch, inline and embed each render the experience with `wcmmode=disabled`, AEM's View as Published.
+- `stored-copies`: Store fetches a copy into the DAM, and the published page renders it with
+  every host but AEM blocked.
 - `platform-contract`: a tripwire for the AEM hooks the other specs rely on.
 
 ## Running
@@ -73,7 +77,7 @@ local author. Real environment variables take precedence over the file.
 `E2E_AEM_SITE_ROOT` and `E2E_AEM_PAGE_TEMPLATE` can be any site whose template allows the
 Ceros Flex component, for example an AEM Project Archetype site. Bootstrap writes
 `E2E_CEROS_API_KEY` into the author's "Ceros Flex API Service" OSGi config; unset, the
-picker spec skips.
+picker's happy path skips. Its failure cases fake the picker endpoints and need no key.
 
 Login is once-per-run: global setup signs in with `E2E_AEM_USER` / `E2E_AEM_PASSWORD` and
 persists the session, which authenticates both the browser and the REST calls.
@@ -85,7 +89,7 @@ persists the session, which authenticates both the browser and the REST calls.
 | `E2E_AEM_SITE_ROOT`                 | none                        | The site test pages are created under. No default.                     |
 | `E2E_AEM_PAGE_TEMPLATE`             | none                        | That site's editable template. No default.                             |
 | `E2E_CEROS_ENV`                     | `latest`                    | The Ceros dev environment; the experience URLs derive from it.         |
-| `E2E_CEROS_API_KEY`                 | none                        | Bearer key for that env (a secret). Only the picker spec needs it.     |
+| `E2E_CEROS_API_KEY`                 | none                        | Bearer key for that env (a secret). The picker happy path needs it.    |
 | `E2E_TIMEOUT_*`                     | see `constants/timeouts.ts` | Override any timeout tier, in milliseconds.                            |
 
 ## Conventions
@@ -121,9 +125,9 @@ rather than supplied. They fall into three tiers, and the
 tier is worth knowing before trusting a green run across an SDK upgrade.
 
 **Tier 1, the component's own contract.** Field names (`./cerosMode`, `./manifestUrl`,
-`./cerosInlineType`, `./cerosInlineHeight`), the `granite:class` hooks
+`./cerosInlineType`, `./cerosInlineHeight`, `./cerosAnalytics`), the `granite:class` hooks
 (`.cerosflex-mode-toggle`, `.cerosflex-inline-type-toggle`), the `.cmp-cerosflex__*`
-markup and `/bin/ceros/validate-manifest-url`. All declared in this repo. An AEM upgrade
+markup, `/bin/ceros/validate-manifest-url` and the picker's `/bin/ceros/flex-api/*`. All declared in this repo. An AEM upgrade
 cannot move them; only a change here can, and then the test should fail.
 
 **Tier 2, standards.** `[role="dialog"]`, `[role="option"]`, `aria-haspopup="listbox"`,
@@ -133,7 +137,7 @@ reach us.
 
 **Tier 3, AEM platform internals.** `#ContentFrame`, `.cq-Overlay[data-path]`,
 `#EditableToolbar`, `[data-action="CONFIGURE"]`, `[data-action="INSERT"]`,
-`coral-dialog.InsertComponentDialog`, `.cq-dialog-submit`, and the login
+`coral-dialog.InsertComponentDialog`, `.cq-dialog-submit`, `coral-toast[variant]`, and the login
 form's `#username` / `#password` / `#submit-button`. Undocumented as a contract but
 long-lived across Touch UI, and Adobe's own AEM Project Archetype `ui.tests` use the same
 login ids and the same CSRF token plus Referer approach (`/libs/granite/csrf/token.json`). These are the ones an SDK upgrade could break.

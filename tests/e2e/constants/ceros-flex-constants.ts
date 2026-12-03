@@ -7,6 +7,7 @@ export const DIALOG_FIELD = {
   inlineHeight: './cerosInlineHeight',
   embedType: './cerosEmbedType',
   embedHeight: './cerosEmbedHeight',
+  analytics: './cerosAnalytics',
 } as const
 
 export const DIALOG_LABEL = {
@@ -15,7 +16,28 @@ export const DIALOG_LABEL = {
   inlineType: 'Inline Type',
   inlineHeight: 'Inline Height',
   browse: 'Browse Ceros Experiences',
+  fetch: 'Fetch',
+  analytics: 'Ceros analytics tracking',
 } as const
+
+/** Toast text the dialog shows when a background job or the picker finishes. */
+export const NOTICE = {
+  stored: 'Ceros experience fetched and stored.',
+  imported: 'Ceros experience imported and stored.',
+  experiencesFailed: 'Could not load experiences',
+} as const
+
+/**
+ * The picker's two endpoints: whether it is on, and the account's experience tree.
+ * Patterns, because Granite's jQuery appends a cache-busting query string.
+ */
+export const PICKER_ENDPOINT = {
+  config: /\/bin\/ceros\/flex-api\/config\.json/,
+  folderTree: /\/bin\/ceros\/flex-api\/folder-tree\.json/,
+} as const
+
+/** Where Store and HTML Import keep their copy of an experience. */
+export const STORED_COPY_ROOT = '/content/dam/ceros/'
 
 /** Rendered component markers. The placeholder needs no network, so it is the hermetic one. */
 export const COMPONENT_CLASS = {
