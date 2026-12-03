@@ -155,6 +155,10 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
                 if (damPath != null) {
                     entry.getSrc().setUrl(damPath);
                 }
+            } else if (isInlineWebfont(entry)) {
+                // Uploaded custom fonts: inline @font-face CSS pointing at font files.
+                storeArchiveInlineWebfontFiles(entry.getSrc(), archive, basePath,
+                        assetManager, urlMap, resolver);
             }
         }
 
@@ -403,6 +407,10 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
         String fontsBasePath = basePath + "/fonts";
 
         for (CerosManifestV1.AssetEntry entry : manifest.getAssets()) {
+            if (isInlineWebfont(entry)) {
+                uploadInlineWebfontFiles(entry.getSrc(), fontsBasePath, assetManager, urlMap, resolver);
+                continue;
+            }
             if ("webfont".equals(entry.getType()) && entry.getSrc() != null
                     && entry.getSrc().getUrl() != null) {
 
@@ -421,6 +429,110 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
                 }
             }
         }
+    }
+
+    /**
+     * An uploaded custom font: its {@code @font-face} CSS arrives inline in
+     * {@code src.content}, with no stylesheet URL to fetch.
+     */
+    private static boolean isInlineWebfont(CerosManifestV1.AssetEntry entry) {
+        return "webfont".equals(entry.getType()) && entry.getSrc() != null
+                && entry.getSrc().getUrl() == null
+                && StringUtils.isNotBlank(entry.getSrc().getContent());
+    }
+
+    /**
+     * The font file addresses an {@code @font-face} block references, with any
+     * quotes around them removed. {@code data:} URIs are skipped, since they
+     * carry the font themselves.
+     */
+    private static Set<String> fontUrlsIn(String css) {
+        Set<String> fontUrls = new LinkedHashSet<>();
+        Matcher matcher = FONT_URL_PATTERN.matcher(css);
+        while (matcher.find()) {
+            String url = StringUtils.strip(matcher.group(1).trim(), "'\"").trim();
+            if (!url.isEmpty() && !url.regionMatches(true, 0, "data:", 0, 5)) {
+                fontUrls.add(url);
+            }
+        }
+        return fontUrls;
+    }
+
+    /**
+     * Downloads the font files an uploaded custom font's inline CSS points at
+     * and repoints the CSS at the DAM copies.
+     *
+     * <p>Without this a stored page renders the font but still fetches its
+     * {@code .woff2} files from the Ceros CDN. A file whose download fails
+     * keeps its CDN URL rather than pointing at a DAM path holding nothing.</p>
+     */
+    private void uploadInlineWebfontFiles(CerosManifestV1.AssetSource src, String fontsBasePath,
+                                          AssetManager assetManager, Map<String, String> urlMap,
+                                          ResourceResolver resolver) {
+        String css = src.getContent();
+        for (String fontUrl : fontUrlsIn(css)) {
+            if (!ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()) {
+                // Relative to a stylesheet we don't have; nothing to fetch.
+                continue;
+            }
+            if (!urlMap.containsKey(fontUrl)) {
+                String damPath = fontsBasePath + "/" + FileUtils.extractFilename(fontUrl);
+                uploadFile(fontUrl, damPath, mimeTypeFor(FileUtils.stripQueryParams(fontUrl)),
+                        assetManager, urlMap, resolver);
+            }
+            String damPath = urlMap.get(fontUrl);
+            if (damPath != null) {
+                css = css.replace(fontUrl, damPath);
+            }
+        }
+        src.setContent(css);
+    }
+
+    /**
+     * Repoints an uploaded custom font's inline CSS at the archive's copies of
+     * its font files.
+     *
+     * <p>A relative address resolves against the archive like every other
+     * manifest URL. An absolute CDN address is matched to a bundled file of
+     * the same name under {@code assets/}, in case the export kept the CDN URL
+     * in the CSS but still shipped the file. Addresses the archive has no file
+     * for are left alone.</p>
+     */
+    private void storeArchiveInlineWebfontFiles(CerosManifestV1.AssetSource src, Map<String, byte[]> archive,
+                                                String basePath, AssetManager assetManager,
+                                                Map<String, String> urlMap, ResourceResolver resolver) {
+        String css = src.getContent();
+        for (String fontUrl : fontUrlsIn(css)) {
+            String archiveKey = ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()
+                    ? archiveKeyForFilename(archive, FileUtils.extractFilename(fontUrl))
+                    : ArchiveUtils.normalizeLookup(fontUrl);
+            if (archiveKey == null) {
+                continue;
+            }
+            String damPath = storeArchiveEntry(archiveKey, archive, basePath, mimeTypeFor(archiveKey),
+                    assetManager, urlMap, resolver);
+            if (damPath != null) {
+                css = css.replace(fontUrl, damPath);
+            }
+        }
+        src.setContent(css);
+    }
+
+    /** The single {@code assets/} entry with this filename, or null when none or several match. */
+    private static String archiveKeyForFilename(Map<String, byte[]> archive, String filename) {
+        if (StringUtils.isBlank(filename)) {
+            return null;
+        }
+        String match = null;
+        for (String key : archive.keySet()) {
+            if (key.startsWith("assets/") && key.endsWith("/" + filename)) {
+                if (match != null) {
+                    return null;
+                }
+                match = key;
+            }
+        }
+        return match;
     }
 
     private void handleMedia(CerosManifestV1 manifest, AssetManager assetManager,
