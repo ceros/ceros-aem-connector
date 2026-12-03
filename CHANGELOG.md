@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Uploaded custom fonts now render in the server-side **Always Fetch** and **Store** modes. The connector only passed on web fonts that link to a stylesheet, such as Google Fonts, and dropped uploaded fonts, which Ceros sends as inline `@font-face` CSS. Text set in an uploaded font fell back to the browser's default font. The connector now writes those rules into the page ahead of the brand kit styles.
+- **Store** mode now copies the font files of uploaded custom fonts into the DAM. The connector stored web fonts that link to a stylesheet, but uploaded fonts carry their `@font-face` CSS inline, and their `.woff2` files still loaded from the Ceros CDN. The connector now downloads those files to the page's `fonts` folder, or takes them from the archive in **HTML Import** mode when the archive includes them, and points the inline CSS at the DAM copies.
 
 ## [1.0.5] - 2026-11-02
 
