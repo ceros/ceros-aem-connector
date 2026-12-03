@@ -80,10 +80,8 @@ test.describe('Delivery mode configuration', { tag: [TAGS.cerosFlex, TAGS.dialog
     })
   })
 
-  // A component saved before the analytics switch has no stored choice. Its dialog has
-  // to open the way it renders: only the iframe embed reported, so saving an old Always
-  // Fetch component must not turn reporting on. The default comes from a custom field
-  // that reads the component off the dialog request, which only a running AEM wires up.
+  // With no stored choice, only the iframe embed reported, so the dialog must not
+  // turn reporting on for an older component in any other mode.
   test('opens analytics the way an older component renders', async ({
     page,
     editor,

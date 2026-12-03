@@ -39,11 +39,8 @@ test.describe('Experience picker', { tag: [TAGS.cerosFlex, TAGS.picker] }, () =>
 })
 
 /**
- * What an author sees when the picker cannot reach the account: a bad key makes the
- * folder-tree call fail upstream (the servlet answers 502), and no key turns the picker
- * off. Both are decided in the dialog's own script, so the endpoints are faked in the
- * browser. The servlet's side of each is covered by its unit tests. No key or network
- * needed.
+ * The dialog script's handling of a failed folder-tree load (502) and of the picker
+ * reported off. The endpoints are faked in the browser, so no key or network is needed.
  */
 test.describe('Experience picker failures', { tag: [TAGS.cerosFlex, TAGS.picker] }, () => {
   test('a failed experience load is reported, and no key hides Browse', async ({
@@ -80,6 +77,7 @@ test.describe('Experience picker failures', { tag: [TAGS.cerosFlex, TAGS.picker]
       const configRead = page.waitForResponse(PICKER_ENDPOINT.config)
       await editorActions.openComponentDialog(editor, authoredPage.componentPath)
       await configRead
+      await dialog.waitForScriptRequestsSettled()
 
       await expect(dialog.manifestUrlInput).toBeVisible()
       await expect(dialog.browseButton).toHaveCount(0)

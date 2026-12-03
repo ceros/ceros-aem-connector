@@ -144,7 +144,7 @@ long-lived across Touch UI, and Adobe's own AEM Project Archetype `ui.tests` use
 login ids and the same CSRF token plus Referer approach (`/libs/granite/csrf/token.json`). These are the ones an SDK upgrade could break.
 
 Tier 3 is deliberately confined to `pages/modules/editor-canvas.ts`, `global-setup.ts`,
-`pages/modules/insert-component-dialog.ts` and the dialog's submit locator, so an upgrade that moves them is a small, findable edit
+`pages/modules/insert-component-dialog.ts` and the dialog's submit and toast locators, so an upgrade that moves them is a small, findable edit
 rather than a sweep. Note that the SDK is not pinned to what the connector targets: the
 project pins `aem.sdk.api` to a March build while a local author usually runs a newer
 quickstart, so a Tier 3 break is the first thing to suspect after an SDK refresh.

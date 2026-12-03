@@ -90,4 +90,11 @@ export class CerosFlexDialog {
   async waitForClosed(): Promise<void> {
     await this.root.waitFor({ state: 'hidden', timeout: TIMEOUTS.LONG })
   }
+
+  /** jQuery runs a request's callbacks before it counts the request done. */
+  async waitForScriptRequestsSettled(): Promise<void> {
+    await this.page.waitForFunction(
+      () => (window as unknown as { Granite: { $: { active: number } } }).Granite.$.active === 0,
+    )
+  }
 }
