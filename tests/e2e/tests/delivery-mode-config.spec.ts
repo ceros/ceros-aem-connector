@@ -3,7 +3,7 @@ import { CerosFlexDialogActions } from '@actions/ceros-flex-dialog-actions'
 import { PageEditorActions } from '@actions/page-editor-actions'
 import { DELIVERY_MODE, SIZING } from '@constants/aem-constants'
 import { cerosFlexExperienceUrl, cerosFlexManifestUrl } from '@utils/env-utils'
-import { readNode } from '@utils/aem-rest-client'
+import { configureComponent, readNode } from '@utils/aem-rest-client'
 import { TAGS } from '@utils/test-tags'
 
 const INLINE_HEIGHT = '640px'
@@ -77,6 +77,40 @@ test.describe('Delivery mode configuration', { tag: [TAGS.cerosFlex, TAGS.dialog
     expect(stored).toMatchObject({
       cerosMode: DELIVERY_MODE.inline,
       manifestUrl: cerosFlexManifestUrl(),
+    })
+  })
+
+  // With no stored choice, only the iframe embed reported, so the dialog must not
+  // turn reporting on for an older component in any other mode.
+  test('opens analytics the way an older component renders', async ({
+    page,
+    editor,
+    authoredPage,
+    aemRequest,
+  }) => {
+    const dialog = editor.cerosFlexDialog
+    const editorActions = PageEditorActions.for(page)
+
+    await test.step('An older Always Fetch component opens with analytics off', async () => {
+      await configureComponent(aemRequest, authoredPage.componentPath, {
+        cerosMode: DELIVERY_MODE.fetch,
+      })
+      await editorActions.openComponentDialog(editor, authoredPage.componentPath)
+
+      await expect(dialog.analyticsCheckbox).toBeVisible()
+      await expect(dialog.analyticsCheckbox).not.toBeChecked()
+    })
+
+    await test.step('An older iframe embed opens with analytics on', async () => {
+      await dialog.cancelButton.click()
+      await dialog.waitForClosed()
+      await configureComponent(aemRequest, authoredPage.componentPath, {
+        cerosMode: DELIVERY_MODE.embed,
+      })
+      await editorActions.openComponentDialog(editor, authoredPage.componentPath)
+
+      await expect(dialog.analyticsCheckbox).toBeVisible()
+      await expect(dialog.analyticsCheckbox).toBeChecked()
     })
   })
 })

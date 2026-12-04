@@ -60,6 +60,21 @@ class CerosFlexTemplateTest {
     }
 
     @Test
+    void everyLiveHost_carriesTheAnalyticsChoice() throws IOException {
+        String html = read(Paths.get("cerosflex.html"));
+        // The SSR wrapper, the inline marker and the embed snippet: each runtime reads
+        // the author's choice off its own host, so a host without it always reports.
+        for (String host : List.of("\\bclass=\"[^\"]*\\bcmp-cerosflex__content\\b",
+                "\\bdata-flex-inline\\b", "\\bdata-ceros-experience=")) {
+            Matcher tag = Pattern.compile("<div\\b[^>]*" + host + "[^>]*>").matcher(html);
+            assertTrue(tag.find(), "live host not found in cerosflex.html: " + host);
+            assertTrue(tag.group().contains("data-ceros-analytics=\"${model.cerosAnalytics}\""),
+                    tag.group());
+            assertFalse(tag.find(), "expected exactly one live host for " + host);
+        }
+    }
+
+    @Test
     void siteCss_onlyOverridesSizingForFluidExperiences() throws IOException {
         String css = read(Paths.get("clientlibs", "site", "css", "cerosflex.css"))
                 .replaceAll("(?s)/\\*.*?\\*/", "");

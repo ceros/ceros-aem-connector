@@ -19,6 +19,9 @@ export class CerosFlexDialog {
   readonly inlineType: CoralSelect
   readonly manifestUrlInput: Locator
   readonly browseButton: Locator
+  readonly fetchButton: Locator
+  readonly importFileInput: Locator
+  readonly analyticsCheckbox: Locator
   readonly inlineHeightInput: Locator
   readonly inlineSection: Locator
   readonly inlineHeightSection: Locator
@@ -26,6 +29,7 @@ export class CerosFlexDialog {
   readonly submitButton: Locator
   readonly cancelButton: Locator
   readonly errorToast: Locator
+  readonly successToast: Locator
 
   constructor(readonly page: Page) {
     // Scoped to the dialog that carries the component's own mode field, so a second
@@ -46,6 +50,17 @@ export class CerosFlexDialog {
     this.browseButton = this.root
       .getByRole('button', { name: DIALOG_LABEL.browse })
       .describe('browse experiences button')
+    // Shown in Store mode only.
+    this.fetchButton = this.root
+      .getByRole('button', { name: DIALOG_LABEL.fetch, exact: true })
+      .describe('fetch button')
+    // Class from import-archive.js: the injected file input carries no label.
+    this.importFileInput = this.root
+      .locator('input[type="file"].cerosflex-import-file')
+      .describe('import archive input')
+    this.analyticsCheckbox = this.root
+      .getByRole('checkbox', { name: DIALOG_LABEL.analytics })
+      .describe('analytics checkbox')
     this.inlineHeightInput = this.root
       .locator(`[name="${DIALOG_FIELD.inlineHeight}"]`)
       .describe('inline height input')
@@ -64,6 +79,7 @@ export class CerosFlexDialog {
 
     // Granite renders validation failures as a foundation-ui toast outside the dialog.
     this.errorToast = page.locator('coral-toast[variant="error"]').describe('error toast')
+    this.successToast = page.locator('coral-toast[variant="success"]').describe('success toast')
   }
 
   async waitForOpen(): Promise<void> {
@@ -73,5 +89,12 @@ export class CerosFlexDialog {
 
   async waitForClosed(): Promise<void> {
     await this.root.waitFor({ state: 'hidden', timeout: TIMEOUTS.LONG })
+  }
+
+  /** jQuery runs a request's callbacks before it counts the request done. */
+  async waitForScriptRequestsSettled(): Promise<void> {
+    await this.page.waitForFunction(
+      () => (window as unknown as { Granite: { $: { active: number } } }).Granite.$.active === 0,
+    )
   }
 }

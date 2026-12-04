@@ -47,6 +47,38 @@ export class CerosFlexDialogActions {
     })
   }
 
+  /**
+   * Store mode: paste the URL and click Fetch, which starts a background job that copies
+   * the experience into the DAM. The Fetch button appearing is the proof the mode change
+   * propagated; the job's outcome is a toast, left to the spec.
+   */
+  async fetchStoredCopy(url: string): Promise<void> {
+    await base.step('Set delivery mode -> store', async () => {
+      await this.dialog.mode.choose(DELIVERY_MODE.store)
+      await this.dialog.fetchButton.waitFor({ timeout: TIMEOUTS.SHORT })
+    })
+
+    await base.step('Fill the experience URL and click Fetch', async () => {
+      await this.dialog.manifestUrlInput.fill(url)
+      await this.dialog.fetchButton.click()
+    })
+  }
+
+  /**
+   * HTML Import mode: choosing the file starts the upload and a background job that
+   * unpacks it into the DAM. There is no Import button.
+   */
+  async importArchive(archivePath: string): Promise<void> {
+    await base.step('Set delivery mode -> import', async () => {
+      await this.dialog.mode.choose(DELIVERY_MODE.import)
+      await this.dialog.importFileInput.waitFor({ timeout: TIMEOUTS.SHORT })
+    })
+
+    await base.step('Choose the export archive', async () => {
+      await this.dialog.importFileInput.setInputFiles(archivePath)
+    })
+  }
+
   /** Pick an experience through the Browse picker, which fills the URL field and closes. */
   async pickExperience(picker: ExperiencePicker, name: string): Promise<void> {
     await base.step(`Pick "${name}" from the experience picker`, async () => {
