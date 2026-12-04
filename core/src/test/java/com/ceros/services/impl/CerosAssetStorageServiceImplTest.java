@@ -222,6 +222,145 @@ class CerosAssetStorageServiceImplTest {
         }
     }
 
+    // --- uploaded custom font (inline webfont) tests ---
+
+    private static final String FONT_A =
+            "https://media.cdn.ceros.site/__flex/acct/fonts/aaaa-1111.woff2";
+    private static final String FONT_B =
+            "https://media.cdn.ceros.site/__flex/acct/fonts/bbbb-2222.woff2";
+
+    /** A manifest with one uploaded font whose inline CSS references FONT_A and FONT_B, quoted as Ceros does. */
+    private static CerosManifestV1 inlineFontManifest(String fontA, String fontB) throws Exception {
+        String css = "@font-face{font-family:\\\"Brand\\\";src:url('" + fontA + "') format('woff2');font-weight:400;}\\n"
+                + "@font-face{font-family:\\\"Brand\\\";src:url(\\\"" + fontB + "\\\") format('woff2');font-weight:700;}";
+        return MAPPER.readValue(
+                "{\"experience\":{\"slug\":\"exp\",\"pageSlug\":\"page-1\"},"
+                        + "\"assets\":[{\"type\":\"webfont\",\"src\":{\"type\":\"inline\",\"content\":\"" + css + "\"}}]}",
+                CerosManifestV1.class);
+    }
+
+    private static String inlineFontCss(CerosManifestV1 manifest) {
+        return manifest.getAssets().get(0).getSrc().getContent();
+    }
+
+    @Test
+    void uploadAssetsStoresUploadedFontFilesAndRewritesTheInlineCss() throws Exception {
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        try (MockedStatic<HttpUtils> mockedHttp = mockStatic(HttpUtils.class)) {
+            mockedHttp.when(() -> HttpUtils.downloadStream(anyString(), anyInt()))
+                    .thenAnswer(inv -> new ByteArrayInputStream(new byte[]{1, 2, 3}));
+
+            CerosManifestV1 manifest = inlineFontManifest(FONT_A, FONT_B);
+
+            Map<String, String> urlMap = service.uploadAssets(manifest, resolver);
+
+            String damA = "/content/dam/ceros/exp/page-1/fonts/aaaa-1111.woff2";
+            String damB = "/content/dam/ceros/exp/page-1/fonts/bbbb-2222.woff2";
+            assertEquals(damA, urlMap.get(FONT_A));
+            assertEquals(damB, urlMap.get(FONT_B));
+
+            String css = inlineFontCss(manifest);
+            assertTrue(css.contains("url('" + damA + "')"), css);
+            assertTrue(css.contains("url(\"" + damB + "\")"), css);
+            assertFalse(css.contains("media.cdn.ceros.site"), "stored CSS must not reach the Ceros CDN: " + css);
+            assertNull(manifest.getAssets().get(0).getSrc().getUrl());
+
+            verify(asset, times(2)).setRendition(eq("original"), any(InputStream.class),
+                    eq(Map.of("jcr:mimeType", "font/woff2")));
+            // Uploaded fonts have no stylesheet, so no webfonts.css is written.
+            verify(assetManager, never()).createAsset(endsWith("webfonts.css"));
+        }
+    }
+
+    @Test
+    void uploadAssetsKeepsTheCdnUrlOfAnUploadedFontFileThatFailsToDownload() throws Exception {
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        try (MockedStatic<HttpUtils> mockedHttp = mockStatic(HttpUtils.class)) {
+            mockedHttp.when(() -> HttpUtils.downloadStream(eq(FONT_A), anyInt()))
+                    .thenThrow(new IOException("boom"));
+            mockedHttp.when(() -> HttpUtils.downloadStream(eq(FONT_B), anyInt()))
+                    .thenAnswer(inv -> new ByteArrayInputStream(new byte[]{1}));
+
+            CerosManifestV1 manifest = inlineFontManifest(FONT_A, FONT_B);
+
+            service.uploadAssets(manifest, resolver);
+
+            String css = inlineFontCss(manifest);
+            assertTrue(css.contains(FONT_A), css);
+            assertTrue(css.contains("/content/dam/ceros/exp/page-1/fonts/bbbb-2222.woff2"), css);
+        }
+    }
+
+    @Test
+    void uploadAssetsLeavesDataUriAndRelativeFontSourcesAlone() throws Exception {
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+
+        try (MockedStatic<HttpUtils> mockedHttp = mockStatic(HttpUtils.class)) {
+            CerosManifestV1 manifest = inlineFontManifest("data:font/woff2;base64,AAAA", "fonts/local.woff2");
+            String before = inlineFontCss(manifest);
+
+            service.uploadAssets(manifest, resolver);
+
+            assertEquals(before, inlineFontCss(manifest));
+            mockedHttp.verify(() -> HttpUtils.downloadStream(anyString(), anyInt()), never());
+            verify(assetManager, never()).createAsset(anyString());
+        }
+    }
+
+    @Test
+    void uploadAssetsFromArchiveRepointsRelativeUploadedFontFilesAtTheArchiveCopies() throws Exception {
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        CerosManifestV1 manifest = inlineFontManifest("./assets/fonts/aaaa-1111.woff2", "assets/fonts/bbbb-2222.woff2");
+        Map<String, byte[]> archive = new LinkedHashMap<>();
+        archive.put("assets/fonts/aaaa-1111.woff2", new byte[]{1});
+        archive.put("assets/fonts/bbbb-2222.woff2", new byte[]{2});
+
+        service.uploadAssetsFromArchive(manifest, archive, resolver);
+
+        String css = inlineFontCss(manifest);
+        assertTrue(css.contains("url('/content/dam/ceros/exp/page-1/assets/fonts/aaaa-1111.woff2')"), css);
+        assertTrue(css.contains("url(\"/content/dam/ceros/exp/page-1/assets/fonts/bbbb-2222.woff2\")"), css);
+        // The assets/ catch-all must not import the same files a second time.
+        verify(assetManager, times(1)).createAsset("/content/dam/ceros/exp/page-1/assets/fonts/aaaa-1111.woff2");
+        verify(assetManager, times(1)).createAsset("/content/dam/ceros/exp/page-1/assets/fonts/bbbb-2222.woff2");
+    }
+
+    @Test
+    void uploadAssetsFromArchiveMatchesCdnFontUrlsToBundledFilesByName() throws Exception {
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        // FONT_A is bundled, FONT_B is not.
+        CerosManifestV1 manifest = inlineFontManifest(FONT_A, FONT_B);
+        Map<String, byte[]> archive = new LinkedHashMap<>();
+        archive.put("assets/fonts/aaaa-1111.woff2", new byte[]{1});
+
+        service.uploadAssetsFromArchive(manifest, archive, resolver);
+
+        String css = inlineFontCss(manifest);
+        assertTrue(css.contains("url('/content/dam/ceros/exp/page-1/assets/fonts/aaaa-1111.woff2')"), css);
+        assertTrue(css.contains(FONT_B), "an unbundled file keeps its CDN URL: " + css);
+        verify(assetManager, times(1)).createAsset("/content/dam/ceros/exp/page-1/assets/fonts/aaaa-1111.woff2");
+    }
+
     // --- import map tests ---
 
     private static final String IMPORT_MAP_MANIFEST =
