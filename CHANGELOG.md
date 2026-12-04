@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Uploaded custom fonts now render in the server-side **Always Fetch** and **Store** modes. The connector only passed on web fonts that link to a stylesheet, such as Google Fonts, and dropped uploaded fonts, which Ceros sends as inline `@font-face` CSS. Text set in an uploaded font fell back to the browser's default font. The connector now writes those rules into the page ahead of the brand kit styles.
+
 ## [1.0.5] - 2026-11-02
 
 ### Added

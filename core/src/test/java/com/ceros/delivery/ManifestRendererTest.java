@@ -74,6 +74,82 @@ class ManifestRendererTest {
         assertEquals("https://assets.cdn.ceros.site/components.css", result.getCssLinks().get(1).getUrl());
     }
 
+    private static final String INLINE_FONT_FACE =
+            "@font-face{font-family:\\\"Adobe Clean\\\";src:url(https://media.cdn.ceros.site/f.woff2) format(\\\"woff2\\\")}";
+
+    @Test
+    void inlineWebfontAssetIsEmittedAsInlineStyleAheadOfTheBrandKit() throws Exception {
+        // Uploaded custom fonts ship as an inline webfont with no url (SPA-8329).
+        String json = "{"
+                + "\"assets\":["
+                + "  {\"type\":\"style\",\"src\":{\"type\":\"inline\",\"content\":\"p{font-family:'Adobe Clean'}\"}},"
+                + "  {\"type\":\"webfont\",\"src\":{\"type\":\"inline\",\"content\":\"" + INLINE_FONT_FACE + "\"}}"
+                + "],"
+                + "\"deliveryModes\":{\"ssr\":{\"styles\":[]}}"
+                + "}";
+        DeliveryResult result = render(json);
+
+        assertEquals(2, result.getInlineStyles().size());
+        assertTrue(result.getInlineStyles().get(0).startsWith("@font-face"));
+        assertTrue(result.getInlineStyles().get(0).contains("Adobe Clean"));
+        assertEquals("p{font-family:'Adobe Clean'}", result.getInlineStyles().get(1));
+        assertTrue(result.getCssLinks().isEmpty());
+    }
+
+    @Test
+    void externalAndInlineWebfontsBothReachThePage() throws Exception {
+        String json = "{"
+                + "\"assets\":["
+                + "  {\"type\":\"webfont\",\"src\":{\"type\":\"external\",\"url\":\"https://fonts.example/figtree.css\"}},"
+                + "  {\"type\":\"webfont\",\"src\":{\"type\":\"inline\",\"content\":\"" + INLINE_FONT_FACE + "\"}}"
+                + "],"
+                + "\"deliveryModes\":{\"ssr\":{\"styles\":[{\"url\":\"https://assets.cdn.ceros.site/components.css\"}]}}"
+                + "}";
+        DeliveryResult result = render(json);
+
+        assertEquals("https://fonts.example/figtree.css", result.getCssLinks().get(0).getUrl());
+        assertEquals("https://assets.cdn.ceros.site/components.css", result.getCssLinks().get(1).getUrl());
+        assertEquals(1, result.getInlineStyles().size());
+        assertTrue(result.getInlineStyles().get(0).contains("Adobe Clean"));
+    }
+
+    @Test
+    void inlineCssCannotCloseItsStyleElement() throws Exception {
+        // A font family or brand kit rule containing </style> must not end the
+        // <style> block early and let the rest parse as HTML.
+        String json = "{"
+                + "\"assets\":["
+                + "  {\"type\":\"webfont\",\"src\":{\"type\":\"inline\",\"content\":"
+                + "     \"@font-face{font-family:\\\"x</style><script>alert(1)</script>\\\"}\"}},"
+                + "  {\"type\":\"style\",\"src\":{\"type\":\"inline\",\"content\":\"p{color:red}</STYLE ><img src=x>\"}}"
+                + "],"
+                + "\"deliveryModes\":{\"ssr\":{\"styles\":[]}}"
+                + "}";
+        DeliveryResult result = render(json);
+
+        assertEquals("@font-face{font-family:\"x<\\/style><script>alert(1)</script>\"}",
+                result.getInlineStyles().get(0));
+        assertEquals("p{color:red}<\\/STYLE ><img src=x>", result.getInlineStyles().get(1));
+        for (String css : result.getInlineStyles()) {
+            assertFalse(css.toLowerCase().contains("</style"));
+        }
+    }
+
+    @Test
+    void emptyInlineWebfontContentIsIgnored() throws Exception {
+        String json = "{"
+                + "\"assets\":["
+                + "  {\"type\":\"webfont\",\"src\":{\"type\":\"inline\",\"content\":\"\"}},"
+                + "  {\"type\":\"webfont\",\"src\":{\"type\":\"inline\"}}"
+                + "],"
+                + "\"deliveryModes\":{\"ssr\":{\"styles\":[]}}"
+                + "}";
+        DeliveryResult result = render(json);
+
+        assertTrue(result.getInlineStyles().isEmpty());
+        assertTrue(result.getCssLinks().isEmpty());
+    }
+
     @Test
     void customBodyHtmlIsLiftedFromDisplayMetadata() throws Exception {
         String json = "{"
