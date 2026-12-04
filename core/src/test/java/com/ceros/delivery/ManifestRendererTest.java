@@ -114,6 +114,28 @@ class ManifestRendererTest {
     }
 
     @Test
+    void inlineCssCannotCloseItsStyleElement() throws Exception {
+        // A font family or brand kit rule containing </style> must not end the
+        // <style> block early and let the rest parse as HTML.
+        String json = "{"
+                + "\"assets\":["
+                + "  {\"type\":\"webfont\",\"src\":{\"type\":\"inline\",\"content\":"
+                + "     \"@font-face{font-family:\\\"x</style><script>alert(1)</script>\\\"}\"}},"
+                + "  {\"type\":\"style\",\"src\":{\"type\":\"inline\",\"content\":\"p{color:red}</STYLE ><img src=x>\"}}"
+                + "],"
+                + "\"deliveryModes\":{\"ssr\":{\"styles\":[]}}"
+                + "}";
+        DeliveryResult result = render(json);
+
+        assertEquals("@font-face{font-family:\"x<\\/style><script>alert(1)</script>\"}",
+                result.getInlineStyles().get(0));
+        assertEquals("p{color:red}<\\/STYLE ><img src=x>", result.getInlineStyles().get(1));
+        for (String css : result.getInlineStyles()) {
+            assertFalse(css.toLowerCase().contains("</style"));
+        }
+    }
+
+    @Test
     void emptyInlineWebfontContentIsIgnored() throws Exception {
         String json = "{"
                 + "\"assets\":["

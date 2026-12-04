@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Turns a parsed {@link CerosManifestV1} into the view state HTL needs.
@@ -18,6 +19,22 @@ public final class ManifestRenderer {
 
     private ManifestRenderer() {
         // static utility
+    }
+
+    private static final Pattern STYLE_END_TAG = Pattern.compile("</(style)", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Makes manifest CSS safe to print raw inside a {@code <style>} element.
+     *
+     * <p>The HTL template ({@code context='unsafe'}) and the preview servlet
+     * write inline styles verbatim, so a {@code </style} in the content would
+     * close the element early and let the rest parse as HTML. Rewriting it to
+     * {@code <\/style} stops the HTML parser from seeing an end tag; in CSS,
+     * {@code \/} is an escaped {@code /}, so a string such as a font family
+     * name keeps its value.</p>
+     */
+    static String safeInlineCss(String css) {
+        return STYLE_END_TAG.matcher(css).replaceAll("<\\\\/$1");
     }
 
     /**
@@ -71,7 +88,7 @@ public final class ManifestRenderer {
             if (src.getUrl() != null) {
                 fonts.add(new CssLink(src.getUrl(), src.getIntegrity()));
             } else if (src.getContent() != null && !src.getContent().isEmpty()) {
-                inlineStyles.add(src.getContent());
+                inlineStyles.add(safeInlineCss(src.getContent()));
             }
         }
         if (!fonts.isEmpty()) {
@@ -89,7 +106,7 @@ public final class ManifestRenderer {
             if (src.getUrl() != null) {
                 css.add(new CssLink(src.getUrl(), src.getIntegrity()));
             } else if (src.getContent() != null && !src.getContent().isEmpty()) {
-                inlineStyles.add(src.getContent());
+                inlineStyles.add(safeInlineCss(src.getContent()));
             }
         }
 
