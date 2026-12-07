@@ -28,6 +28,8 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -470,22 +472,85 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
                                           AssetManager assetManager, Map<String, String> urlMap,
                                           ResourceResolver resolver) {
         String css = src.getContent();
+        Map<String, String> rewrites = new LinkedHashMap<>();
         for (String fontUrl : fontUrlsIn(css)) {
             if (!ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()) {
                 // Relative to a stylesheet we don't have; nothing to fetch.
                 continue;
             }
             if (!urlMap.containsKey(fontUrl)) {
-                String damPath = fontsBasePath + "/" + FileUtils.extractFilename(fontUrl);
-                uploadFile(fontUrl, damPath, mimeTypeFor(FileUtils.stripQueryParams(fontUrl)),
-                        assetManager, urlMap, resolver);
+                String damPath = inlineFontDamPath(fontsBasePath, fontUrl);
+                if (urlMap.containsValue(damPath)) {
+                    // Same file as an address already stored, differing only in
+                    // query or fragment (the @font-face "?#iefix" pair).
+                    urlMap.put(fontUrl, damPath);
+                } else {
+                    uploadFile(fontUrl, damPath, mimeTypeFor(FileUtils.stripQueryParams(fontUrl)),
+                            assetManager, urlMap, resolver);
+                }
             }
             String damPath = urlMap.get(fontUrl);
             if (damPath != null) {
-                css = css.replace(fontUrl, damPath);
+                rewrites.put(fontUrl, damPath);
             }
         }
-        src.setContent(css);
+        src.setContent(rewriteFontUrls(css, rewrites));
+    }
+
+    /**
+     * Where an uploaded custom font file is stored: its filename under a folder
+     * named for a short hash of its address, without query or fragment.
+     *
+     * <p>Files from different addresses often share a name ({@code regular.woff2});
+     * a flat folder keyed by filename would let the last one stored replace the
+     * others. The same file reached with a different query or fragment shares
+     * a path.</p>
+     */
+    private static String inlineFontDamPath(String fontsBasePath, String fontUrl) {
+        String baseUrl = FileUtils.stripQueryParams(fontUrl);
+        return fontsBasePath + "/" + shortHash(baseUrl) + "/" + FileUtils.extractFilename(baseUrl);
+    }
+
+    private static String shortHash(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 6; i++) {
+                hex.append(String.format("%02x", digest[i]));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    /**
+     * Repoints each {@code url(...)} in the CSS whose address is a key of
+     * {@code rewrites}, in one pass over the stylesheet.
+     *
+     * <p>Each token is rewritten once. Replacing addresses one after another
+     * across the whole stylesheet would rewrite a second time any address
+     * that is a substring of one already rewritten, or of its DAM path
+     * ({@code a.eot} inside {@code a.eot?#iefix}).</p>
+     */
+    private static String rewriteFontUrls(String css, Map<String, String> rewrites) {
+        if (rewrites.isEmpty()) {
+            return css;
+        }
+        Matcher matcher = FONT_URL_PATTERN.matcher(css);
+        StringBuffer out = new StringBuffer();
+        while (matcher.find()) {
+            String token = matcher.group(1);
+            String url = StringUtils.strip(token.trim(), "'\"").trim();
+            String damPath = rewrites.get(url);
+            String replacement = damPath == null
+                    ? matcher.group()
+                    : "url(" + token.replace(url, damPath) + ")";
+            matcher.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(out);
+        return out.toString();
     }
 
     /**
@@ -502,6 +567,7 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
                                                 String basePath, AssetManager assetManager,
                                                 Map<String, String> urlMap, ResourceResolver resolver) {
         String css = src.getContent();
+        Map<String, String> rewrites = new LinkedHashMap<>();
         for (String fontUrl : fontUrlsIn(css)) {
             String archiveKey = ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()
                     ? archiveKeyForFilename(archive, FileUtils.extractFilename(fontUrl))
@@ -512,10 +578,10 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
             String damPath = storeArchiveEntry(archiveKey, archive, basePath, mimeTypeFor(archiveKey),
                     assetManager, urlMap, resolver);
             if (damPath != null) {
-                css = css.replace(fontUrl, damPath);
+                rewrites.put(fontUrl, damPath);
             }
         }
-        src.setContent(css);
+        src.setContent(rewriteFontUrls(css, rewrites));
     }
 
     /** The single {@code assets/} entry with this filename, or null when none or several match. */
