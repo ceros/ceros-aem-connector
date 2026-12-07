@@ -245,9 +245,10 @@ class CerosAssetStorageServiceImplTest {
 
     /** Where an uploaded font file at this address is stored: under a folder named for a short hash of the address. */
     private static String fontDamPath(String fontUrl) throws Exception {
+        String identity = fontUrl.replaceAll("#.*$", "").replaceAll("\\?$", "");
         String base = fontUrl.replaceAll("[?#].*$", "");
         byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(base.getBytes(StandardCharsets.UTF_8));
+                .digest(identity.getBytes(StandardCharsets.UTF_8));
         StringBuilder hex = new StringBuilder();
         for (int i = 0; i < 6; i++) {
             hex.append(String.format("%02x", digest[i]));
@@ -340,6 +341,31 @@ class CerosAssetStorageServiceImplTest {
     }
 
     @Test
+    void uploadAssetsStoresUploadedFontFilesThatDifferOnlyByQuerySeparately() throws Exception {
+        String fontAaa = "https://fonts.gstatic.com/l/font?kit=AAA";
+        String fontBbb = "https://fonts.gstatic.com/l/font?kit=BBB";
+
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        try (MockedStatic<HttpUtils> mockedHttp = mockStatic(HttpUtils.class)) {
+            mockedHttp.when(() -> HttpUtils.downloadStream(anyString(), anyInt()))
+                    .thenAnswer(inv -> new ByteArrayInputStream(new byte[]{1, 2, 3}));
+
+            CerosManifestV1 manifest = inlineFontManifest(fontAaa, fontBbb);
+            Map<String, String> urlMap = service.uploadAssets(manifest, resolver);
+
+            assertNotEquals(urlMap.get(fontAaa), urlMap.get(fontBbb),
+                    "different files must not share one DAM path: " + urlMap);
+            mockedHttp.verify(() -> HttpUtils.downloadStream(eq(fontAaa), anyInt()));
+            mockedHttp.verify(() -> HttpUtils.downloadStream(eq(fontBbb), anyInt()));
+        }
+    }
+
+    @Test
     void uploadAssetsRewritesTheIefixFontPairOnce() throws Exception {
         Asset asset = mock(Asset.class);
         when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
@@ -364,6 +390,47 @@ class CerosAssetStorageServiceImplTest {
             // The ?#iefix address is the same file, stored once.
             mockedHttp.verify(() -> HttpUtils.downloadStream(anyString(), anyInt()), times(1));
         }
+    }
+
+    @Test
+    void uploadAssetsFromArchiveKeepsCdnUrlsOfSameNamedFontsItCannotTellApart() throws Exception {
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        String fontX = "https://media.cdn.ceros.site/__flex/acct/fonts/X/font.woff2";
+        String fontY = "https://media.cdn.ceros.site/__flex/acct/fonts/Y/font.woff2";
+        CerosManifestV1 manifest = inlineFontManifest(fontX, fontY);
+        Map<String, byte[]> archive = new LinkedHashMap<>();
+        archive.put("assets/fonts/X/font.woff2", new byte[]{1});
+
+        service.uploadAssetsFromArchive(manifest, archive, resolver);
+
+        String css = inlineFontCss(manifest);
+        assertTrue(css.contains("url('" + fontX + "')"), css);
+        assertTrue(css.contains("url(\"" + fontY + "\")"), css);
+    }
+
+    @Test
+    void uploadAssetsFromArchiveMatchesTheCdnIefixFontPairToOneBundledFile() throws Exception {
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        String eot = "https://media.cdn.ceros.site/__flex/acct/fonts/a.eot";
+        CerosManifestV1 manifest = inlineFontManifest(eot + "?#iefix", eot);
+        Map<String, byte[]> archive = new LinkedHashMap<>();
+        archive.put("assets/fonts/a.eot", new byte[]{1});
+
+        service.uploadAssetsFromArchive(manifest, archive, resolver);
+
+        String css = inlineFontCss(manifest);
+        assertFalse(css.contains("media.cdn.ceros.site"), css);
+        assertTrue(css.contains("url('/content/dam/ceros/exp/page-1/assets/fonts/a.eot')"), css);
     }
 
     @Test

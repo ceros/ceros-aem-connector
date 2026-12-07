@@ -31,6 +31,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -499,16 +501,22 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
 
     /**
      * Where an uploaded custom font file is stored: its filename under a folder
-     * named for a short hash of its address, without query or fragment.
+     * named for a short hash of its {@linkplain #fontFileIdentity identity}.
      *
      * <p>Files from different addresses often share a name ({@code regular.woff2});
      * a flat folder keyed by filename would let the last one stored replace the
-     * others. The same file reached with a different query or fragment shares
-     * a path.</p>
+     * others. A real query is part of the identity, since it can name a
+     * different file ({@code font?kit=AAA}); the {@code ?#iefix} variant of an
+     * address shares its path.</p>
      */
     private static String inlineFontDamPath(String fontsBasePath, String fontUrl) {
-        String baseUrl = FileUtils.stripQueryParams(fontUrl);
-        return fontsBasePath + "/" + shortHash(baseUrl) + "/" + FileUtils.extractFilename(baseUrl);
+        return fontsBasePath + "/" + shortHash(fontFileIdentity(fontUrl))
+                + "/" + FileUtils.extractFilename(fontUrl);
+    }
+
+    /** The font address without its fragment or an empty trailing {@code ?}; a real query is kept. */
+    private static String fontFileIdentity(String fontUrl) {
+        return StringUtils.removeEnd(StringUtils.substringBefore(fontUrl, "#"), "?");
     }
 
     private static String shortHash(String value) {
@@ -560,18 +568,34 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
      * <p>A relative address resolves against the archive like every other
      * manifest URL. An absolute CDN address is matched to a bundled file of
      * the same name under {@code assets/}, in case the export kept the CDN URL
-     * in the CSS but still shipped the file. Addresses the archive has no file
-     * for are left alone.</p>
+     * in the CSS but still shipped the file. That match is skipped when the
+     * CSS has several distinct CDN files of that name, since a name alone
+     * cannot say which of them was bundled. Addresses the archive has no file
+     * for, or no single file for, are left alone.</p>
      */
     private void storeArchiveInlineWebfontFiles(CerosManifestV1.AssetSource src, Map<String, byte[]> archive,
                                                 String basePath, AssetManager assetManager,
                                                 Map<String, String> urlMap, ResourceResolver resolver) {
         String css = src.getContent();
+        Set<String> fontUrls = fontUrlsIn(css);
+        Map<String, Set<String>> cdnFilesByName = new HashMap<>();
+        for (String fontUrl : fontUrls) {
+            if (ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()) {
+                cdnFilesByName.computeIfAbsent(FileUtils.extractFilename(fontUrl), k -> new HashSet<>())
+                        .add(fontFileIdentity(fontUrl));
+            }
+        }
         Map<String, String> rewrites = new LinkedHashMap<>();
-        for (String fontUrl : fontUrlsIn(css)) {
-            String archiveKey = ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()
-                    ? archiveKeyForFilename(archive, FileUtils.extractFilename(fontUrl))
-                    : ArchiveUtils.normalizeLookup(fontUrl);
+        for (String fontUrl : fontUrls) {
+            String archiveKey;
+            if (ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()) {
+                String filename = FileUtils.extractFilename(fontUrl);
+                archiveKey = cdnFilesByName.get(filename).size() == 1
+                        ? archiveKeyForFilename(archive, filename)
+                        : null; // ambiguous: keep the CDN URL
+            } else {
+                archiveKey = ArchiveUtils.normalizeLookup(fontUrl);
+            }
             if (archiveKey == null) {
                 continue;
             }
