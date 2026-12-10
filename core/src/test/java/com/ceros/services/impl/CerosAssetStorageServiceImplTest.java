@@ -366,6 +366,31 @@ class CerosAssetStorageServiceImplTest {
     }
 
     @Test
+    void uploadAssetsStoresAPercentEncodedFontFilenameDecoded() throws Exception {
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        try (MockedStatic<HttpUtils> mockedHttp = mockStatic(HttpUtils.class)) {
+            mockedHttp.when(() -> HttpUtils.downloadStream(anyString(), anyInt()))
+                    .thenAnswer(inv -> new ByteArrayInputStream(new byte[]{1}));
+
+            String encoded = "https://media.cdn.ceros.site/__flex/acct/fonts/My%20Font.woff2";
+            CerosManifestV1 manifest = inlineFontManifest(encoded, FONT_B);
+
+            Map<String, String> urlMap = service.uploadAssets(manifest, resolver);
+
+            String damPath = urlMap.get(encoded);
+            // A node name with a literal %20 would never be found: Sling decodes the request path.
+            assertTrue(damPath.endsWith("/My-Font.woff2"), damPath);
+            verify(assetManager).createAsset(damPath);
+            assertTrue(inlineFontCss(manifest).contains("url('" + damPath + "')"), inlineFontCss(manifest));
+        }
+    }
+
+    @Test
     void uploadAssetsRewritesTheIefixFontPairOnce() throws Exception {
         Asset asset = mock(Asset.class);
         when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
@@ -411,6 +436,34 @@ class CerosAssetStorageServiceImplTest {
         String css = inlineFontCss(manifest);
         assertTrue(css.contains("url('" + fontX + "')"), css);
         assertTrue(css.contains("url(\"" + fontY + "\")"), css);
+    }
+
+    @Test
+    void uploadAssetsFromArchiveKeepsCdnUrlsOfSameNamedFontsFromSeparateUploads() throws Exception {
+        Asset asset = mock(Asset.class);
+        when(resolver.adaptTo(AssetManager.class)).thenReturn(assetManager);
+        lenient().when(resolver.adaptTo(Session.class)).thenReturn(null);
+        when(assetManager.assetExists(anyString())).thenReturn(false);
+        when(assetManager.createAsset(anyString())).thenReturn(asset);
+
+        String fontX = "https://media.cdn.ceros.site/__flex/acct/fonts/X/font.woff2";
+        String fontY = "https://media.cdn.ceros.site/__flex/acct/fonts/Y/font.woff2";
+        CerosManifestV1 manifest = MAPPER.readValue(
+                "{\"experience\":{\"slug\":\"exp\",\"pageSlug\":\"page-1\"},\"assets\":["
+                        + "{\"type\":\"webfont\",\"src\":{\"type\":\"inline\",\"content\":"
+                        + "\"@font-face{font-family:X;src:url('" + fontX + "')}\"}},"
+                        + "{\"type\":\"webfont\",\"src\":{\"type\":\"inline\",\"content\":"
+                        + "\"@font-face{font-family:Y;src:url('" + fontY + "')}\"}}]}",
+                CerosManifestV1.class);
+        Map<String, byte[]> archive = new LinkedHashMap<>();
+        archive.put("assets/fonts/X/font.woff2", new byte[]{1});
+
+        service.uploadAssetsFromArchive(manifest, archive, resolver);
+
+        String cssX = manifest.getAssets().get(0).getSrc().getContent();
+        String cssY = manifest.getAssets().get(1).getSrc().getContent();
+        assertTrue(cssX.contains("url('" + fontX + "')"), cssX);
+        assertTrue(cssY.contains("url('" + fontY + "')"), cssY);
     }
 
     @Test

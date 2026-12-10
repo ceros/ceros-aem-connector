@@ -27,6 +27,7 @@ import javax.jcr.Session;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -150,6 +151,7 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
         }
 
         // Webfonts declared with a direct file URL in the archive.
+        Map<String, Set<String>> cdnFontFilesByName = cdnFontFilesByName(manifest);
         for (CerosManifestV1.AssetEntry entry : manifest.getAssets()) {
             if ("webfont".equals(entry.getType()) && entry.getSrc() != null
                     && entry.getSrc().getUrl() != null) {
@@ -161,7 +163,7 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
                 }
             } else if (isInlineWebfont(entry)) {
                 // Uploaded custom fonts: inline @font-face CSS pointing at font files.
-                storeArchiveInlineWebfontFiles(entry.getSrc(), archive, basePath,
+                storeArchiveInlineWebfontFiles(entry.getSrc(), archive, cdnFontFilesByName, basePath,
                         assetManager, urlMap, resolver);
             }
         }
@@ -511,7 +513,27 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
      */
     private static String inlineFontDamPath(String fontsBasePath, String fontUrl) {
         return fontsBasePath + "/" + shortHash(fontFileIdentity(fontUrl))
-                + "/" + FileUtils.extractFilename(fontUrl);
+                + "/" + safeFontFilename(FileUtils.extractFilename(fontUrl));
+    }
+
+    /**
+     * A font file's name as a DAM node name that reads back unchanged from a
+     * URL: percent-decoded, with any character outside letters, digits,
+     * {@code .}, {@code _} and {@code -} replaced by {@code -}.
+     *
+     * <p>Kept as {@code My%20Font.woff2}, the node would be named with the
+     * escape literally, while Sling decodes a request for that path to
+     * {@code My Font.woff2} and finds nothing.</p>
+     */
+    private static String safeFontFilename(String filename) {
+        String decoded;
+        try {
+            decoded = URLDecoder.decode(filename.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            decoded = filename; // a stray '%' that is no escape
+        }
+        String safe = decoded.replaceAll("[^A-Za-z0-9._-]", "-");
+        return StringUtils.strip(safe, ".").isEmpty() ? "font" : safe;
     }
 
     /** The font address without its fragment or an empty trailing {@code ?}; a real query is kept. */
@@ -569,28 +591,22 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
      * manifest URL. An absolute CDN address is matched to a bundled file of
      * the same name under {@code assets/}, in case the export kept the CDN URL
      * in the CSS but still shipped the file. That match is skipped when the
-     * CSS has several distinct CDN files of that name, since a name alone
+     * manifest's uploaded fonts, taken together, reference several distinct
+     * CDN files of that name, since a name alone
      * cannot say which of them was bundled. Addresses the archive has no file
      * for, or no single file for, are left alone.</p>
      */
     private void storeArchiveInlineWebfontFiles(CerosManifestV1.AssetSource src, Map<String, byte[]> archive,
+                                                Map<String, Set<String>> cdnFontFilesByName,
                                                 String basePath, AssetManager assetManager,
                                                 Map<String, String> urlMap, ResourceResolver resolver) {
         String css = src.getContent();
-        Set<String> fontUrls = fontUrlsIn(css);
-        Map<String, Set<String>> cdnFilesByName = new HashMap<>();
-        for (String fontUrl : fontUrls) {
-            if (ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()) {
-                cdnFilesByName.computeIfAbsent(FileUtils.extractFilename(fontUrl), k -> new HashSet<>())
-                        .add(fontFileIdentity(fontUrl));
-            }
-        }
         Map<String, String> rewrites = new LinkedHashMap<>();
-        for (String fontUrl : fontUrls) {
+        for (String fontUrl : fontUrlsIn(css)) {
             String archiveKey;
             if (ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()) {
                 String filename = FileUtils.extractFilename(fontUrl);
-                archiveKey = cdnFilesByName.get(filename).size() == 1
+                archiveKey = cdnFontFilesByName.get(filename).size() == 1
                         ? archiveKeyForFilename(archive, filename)
                         : null; // ambiguous: keep the CDN URL
             } else {
@@ -606,6 +622,31 @@ public class CerosAssetStorageServiceImpl implements CerosAssetStorageService {
             }
         }
         src.setContent(rewriteFontUrls(css, rewrites));
+    }
+
+    /**
+     * The distinct CDN font files, by filename, that the inline CSS of all the
+     * manifest's uploaded custom fonts references.
+     *
+     * <p>Counted across every font, not one at a time: two fonts uploaded
+     * separately can each reference a different {@code font.woff2}, and a
+     * bundled file of that name can belong to only one of them. The
+     * {@code ?#iefix} variant of an address counts as the same file.</p>
+     */
+    private static Map<String, Set<String>> cdnFontFilesByName(CerosManifestV1 manifest) {
+        Map<String, Set<String>> filesByName = new HashMap<>();
+        for (CerosManifestV1.AssetEntry entry : manifest.getAssets()) {
+            if (!isInlineWebfont(entry)) {
+                continue;
+            }
+            for (String fontUrl : fontUrlsIn(entry.getSrc().getContent())) {
+                if (ABSOLUTE_URL_PATTERN.matcher(fontUrl).find()) {
+                    filesByName.computeIfAbsent(FileUtils.extractFilename(fontUrl), k -> new HashSet<>())
+                            .add(fontFileIdentity(fontUrl));
+                }
+            }
+        }
+        return filesByName;
     }
 
     /** The single {@code assets/} entry with this filename, or null when none or several match. */
