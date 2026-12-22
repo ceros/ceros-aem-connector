@@ -44,10 +44,11 @@ npm test
 2. Checks that the author answers, that `/apps/connectors/ceros/components/cerosflex`
    exists, and that the site and template named in `.env` exist. If any fails, the project
    has not been deployed to that author yet.
-3. Adds `cerosdev.site` to the domains that the connector trusts. The default is the
-   production domain only, and the test experiences are on a development domain.
+3. Sets the domains that the connector trusts to `ceros.site`, the default, and
+   `cerosdev.site`, where the test experiences are. Other domains are removed.
 4. Points the experience picker at the fake Flex API that the suite runs
-   (`utils/fake-flex-api.ts`), so no API key is necessary.
+   (`utils/fake-flex-api.ts`), so no API key is necessary. This replaces a key that
+   the author already has.
 
 So it is not read-only: steps 3 and 4 change the author's configuration through the Felix
 web console. It targets a local SDK author only, because AEM as a Cloud Service has no web
@@ -165,8 +166,8 @@ folder. `.github/workflows/e2e-tests.yml` runs on each pull request:
 1. **Build connector & test site** builds the connector and a site from Adobe's AEM Project
    Archetype. It needs no secret.
 2. **Playwright e2e (AEM author)** starts an AEM author from the SDK on the runner, installs
-   both packages, and runs the suite. Without the settings below, this job is skipped, and
-   **Check the AEM SDK settings** shows a warning.
+   both packages, and runs the suite. Without the settings below,
+   **Check the AEM SDK settings** fails. For a fork it shows a warning, and this job is skipped.
 
 The SDK is a release asset in a private GitHub repository. A GitHub App with one permission,
 Contents read-only, is installed on only that repository. Each run gets a token from the app
@@ -181,8 +182,9 @@ for that repository, which is revoked when the job ends. The build job does not 
 Adobe licenses the SDK and it needs a signed-in download, so it must stay in a private
 location. This repository is public: never put the SDK or an AEM directory in it, in an
 Actions cache or in an artifact. For the same reason the suite records no Playwright traces in
-CI, because a trace holds copies of AEM's own scripts. Pull requests from forks get no
-secrets, so AEM does not run for them.
+CI, because a trace holds copies of AEM's own scripts. Pull requests from forks and
+from Dependabot get no secrets, so AEM does not run for them.
 
-A skipped job counts as passed for a required check. Make the AEM job required only when the
-SDK is in place.
+A skipped job counts as passed for a required check, and the AEM job is skipped when a job
+before it fails. To block a merge, make all three jobs required: **Check the AEM SDK settings**,
+**Build connector & test site** and **Playwright e2e (AEM author)**.

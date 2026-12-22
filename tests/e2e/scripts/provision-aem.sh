@@ -19,8 +19,16 @@ POLL="${AEM_POLL_SECONDS:-5}"
 LOG="$AEM_HOME/quickstart.log"
 
 fail() {
+  local logs="$AEM_HOME/crx-quickstart/logs"
+  if [ -f "$LOG" ]; then
+    {
+      echo "--- startup"; tail -n 20 "$LOG"
+      echo "--- stderr.log"; tail -n 20 "$logs/stderr.log"
+      echo "--- error.log, lines about the connector"
+      grep -i -A 3 'ceros' "$logs/error.log" | tail -n 80
+    } >&2 2>/dev/null || true
+  fi
   echo "$1" >&2
-  tail -n 40 "$LOG" >&2 2>/dev/null || true
   exit 1
 }
 
@@ -28,6 +36,10 @@ for package in connector site; do
   [ -f "$PACKAGES/$package.zip" ] || fail "$PACKAGES/$package.zip is missing. Run build-packages.sh."
 done
 [ ! -d "$AEM_HOME/crx-quickstart" ] || fail "$AEM_HOME already holds an AEM instance."
+# Another author on this port would answer the checks below and get the packages.
+if (exec 3<> "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
+  fail "Port $PORT is in use. Stop that program, or set AEM_PORT."
+fi
 
 # The quickstart reads its run mode and port from the name of the jar.
 JAR="aem-author-p$PORT.jar"
@@ -60,28 +72,37 @@ bundles_ready() {
     grep -Eq '"s":\[[1-9][0-9]*,[0-9]+,[0-9]+,0,0\]'
 }
 
-author_ready() { [ "$(status /libs/granite/core/content/login.html)" = 200 ] && bundles_ready; }
-
-packages_ready() {
+ready() {
   local path
-  for path in /apps/connectors/ceros/components/cerosflex.json \
-    /bin/ceros/flex-api/config.json \
-    "$E2E_AEM_SITE_ROOT.json" "$E2E_AEM_PAGE_TEMPLATE.json"; do
-    [ "$(status "$path")" = 200 ] || return 1
-  done
+  for path in "$@"; do [ "$(status "$path")" = 200 ] || return 1; done
   bundles_ready
 }
 
-# Bundles restart while AEM installs, so one good answer is not enough.
+report_state() {
+  local path
+  echo "Each path must answer 200, and no bundle may be listed:"
+  for path in "$@"; do echo "  HTTP $(status "$path") $path"; done
+  curl -s --max-time 10 -u "$AUTH" "$BASE_URL/system/console/bundles.json" |
+    jq -r '.data[] | select(.state != "Active" and .state != "Fragment") | "  \(.state) \(.symbolicName) \(.version)"' ||
+    echo "  The bundle list is not available."
+}
+
+# Usage: wait_for <what> <timeout> <paths...>. Bundles restart while AEM installs, so one good
+# answer is not enough.
 wait_for() {
-  local what="$1" check="$2" deadline=$((SECONDS + $3)) good=0
+  local what="$1" timeout="$2" good=0
+  local deadline=$((SECONDS + timeout))
+  shift 2
   while [ "$good" -lt 3 ]; do
-    [ "$SECONDS" -lt "$deadline" ] || fail "$what was not ready after $3 seconds."
     kill -0 "$(cat "$AEM_HOME/aem.pid")" 2>/dev/null || fail "The AEM process stopped."
-    if "$check"; then good=$((good + 1)); else good=0; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      report_state "$@" >&2
+      fail "Not ready after $timeout seconds: $what."
+    fi
+    if ready "$@"; then good=$((good + 1)); else good=0; fi
     sleep "$POLL"
   done
-  echo "$what is ready after $SECONDS seconds"
+  echo "Ready after $SECONDS seconds: $what"
 }
 
 install_package() {
@@ -95,7 +116,9 @@ install_package() {
 E2E_AEM_SITE_ROOT="${E2E_AEM_SITE_ROOT:-/content/cerose2e/us/en}"
 E2E_AEM_PAGE_TEMPLATE="${E2E_AEM_PAGE_TEMPLATE:-/conf/cerose2e/settings/wcm/templates/page-content}"
 
-wait_for "The author" author_ready "$START_TIMEOUT"
+wait_for "the author" "$START_TIMEOUT" /libs/granite/core/content/login.html
 install_package connector
 install_package site
-wait_for "The connector and the site" packages_ready "$INSTALL_TIMEOUT"
+wait_for "the connector and the site" "$INSTALL_TIMEOUT" \
+  /apps/connectors/ceros/components/cerosflex.json /bin/ceros/flex-api/config.json \
+  "$E2E_AEM_SITE_ROOT.json" "$E2E_AEM_PAGE_TEMPLATE.json"

@@ -49,12 +49,19 @@ export async function startFakeFlexApi(): Promise<() => Promise<void>> {
       response.writeHead(status, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify(body))
     }
-    if (request.headers.authorization !== `Bearer ${FLEX_API_KEY}`) {
-      return send(401, { message: 'wrong key' })
+    // The connector keeps only the status, so the reason is visible nowhere else.
+    const refuse = (status: number, reason: string) => {
+      console.error(`Fake Flex API refused ${request.method} ${request.url}: ${reason}`)
+      send(status, { message: reason })
     }
-    if (!request.headers['x-ceros-api-version']) return send(400, { message: 'no version' })
+    if (request.headers.authorization !== `Bearer ${FLEX_API_KEY}`) {
+      return refuse(401, 'the key is not the one bootstrap-aem.sh writes')
+    }
+    if (!request.headers['x-ceros-api-version']) {
+      return refuse(400, 'there is no x-ceros-api-version header')
+    }
     const body = ROUTES[request.url ?? '']
-    return body ? send(200, body) : send(404, { message: `no route for ${request.url}` })
+    return body ? send(200, body) : refuse(404, 'the real API is not known to get this request')
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)

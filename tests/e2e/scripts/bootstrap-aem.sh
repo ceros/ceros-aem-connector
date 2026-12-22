@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check a local author is ready for the suite, and configure the connector for the tests.
-# Provisioning the instance itself is out of scope: see README.md.
+# To start a new author, use provision-aem.sh.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.."; pwd)"
@@ -55,8 +55,9 @@ write_config() {
 # The connector trusts only the production domain until it is told otherwise.
 write_config com.ceros.services.impl.CerosManifestServiceImpl \
   --data-urlencode propertylist=cerosOwnedDomains \
+  --data-urlencode cerosOwnedDomains=ceros.site \
   --data-urlencode cerosOwnedDomains=cerosdev.site
-pass "The connector accepts experiences from cerosdev.site"
+pass "The connector accepts experiences from ceros.site and cerosdev.site"
 
 # The suite runs a fake Flex API on this port, which accepts only this key.
 write_config com.ceros.services.impl.CerosAuthenticatedApiServiceImpl \

@@ -31,10 +31,17 @@ jobs:
       - id: check
         env:
           CONFIGURED: ${{ secrets.AEM_SDK_URL != '' && secrets.AEM_SDK_APP_PRIVATE_KEY != '' && vars.AEM_SDK_APP_CLIENT_ID != '' }}
+          # GitHub gives no secrets to these, so the tests cannot run for them.
+          NO_SECRETS: ${{ github.event.repository.fork || github.event.pull_request.head.repo.fork || github.actor == 'dependabot[bot]' }}
         run: |
           echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
-          if [ "$CONFIGURED" != true ]; then
-            echo "::warning title=AEM e2e tests did not run::The AEM SDK settings are not available. See tests/e2e/README.md."
+          [ "$CONFIGURED" != true ] || exit 0
+          message="The AEM SDK settings are not available. See tests/e2e/README.md."
+          if [ "$NO_SECRETS" = true ]; then
+            echo "::warning title=AEM e2e tests did not run::$message"
+          else
+            echo "::error title=AEM e2e tests cannot run::$message"
+            exit 1
           fi
 
   packages:
@@ -58,7 +65,7 @@ jobs:
         with:
           name: aem-packages
           path: ${{ runner.temp }}/packages
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
   e2e:
@@ -156,4 +163,12 @@ jobs:
 
       - name: Show the AEM error log
         if: failure()
-        run: tail -n 200 "$RUNNER_TEMP/aem/crx-quickstart/logs/error.log" || true
+        run: |
+          log="$RUNNER_TEMP/aem/crx-quickstart/logs/error.log"
+          echo "Two tests ask for inclusion-and-leadership-does-not-exist on purpose. Errors about it are expected."
+          echo "::group::Lines from the connector"
+          grep -A 5 'com\.ceros\.' "$log" | tail -n 200 || true
+          echo "::endgroup::"
+          echo "::group::End of the log"
+          tail -n 100 "$log" || true
+          echo "::endgroup::"

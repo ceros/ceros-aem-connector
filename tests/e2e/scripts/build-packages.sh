@@ -23,7 +23,7 @@ fail() { echo "$1" >&2; exit 1; }
 SDK_VERSION="$(sed -n 's:.*<aem.sdk.api>\(.*\)</aem.sdk.api>.*:\1:p' "$REPO/pom.xml")"
 [ -n "$SDK_VERSION" ] || fail "No aem.sdk.api version in pom.xml."
 
-mvn -B -ntp -f "$REPO/pom.xml" package -DskipTests
+mvn -B -ntp -f "$REPO/pom.xml" clean package -DskipTests
 cp "$REPO"/all/target/ceros-aem-connector-all-*.zip "$OUT/connector.zip"
 
 cd "$WORK"
