@@ -3,8 +3,7 @@
 Playwright tests for the Ceros Flex component in the AEM author environment, run against
 a local AEM author instance.
 
-**The specs are not run in CI.** They need a running AEM author, a browser and network
-access to a Ceros environment. See [CI](#ci) below.
+They run in GitHub Actions when the repository has the AEM SDK. See [CI](#ci) below.
 
 ## Layout
 
@@ -15,15 +14,22 @@ pages/       page objects: locators and readiness waits, no assertions
 actions/     multi-step workflows composed from page objects
 utils/       REST client, environment helpers
 tests/       specs
-scripts/     bootstrap-aem.sh
+scripts/     build-packages.sh, provision-aem.sh, bootstrap-aem.sh
 data/        a real Ceros HTML export, the HTML Import input
 ```
 
 ## Prerequisites
 
-**The suite does not provision AEM.** It expects a local SDK author already running with
-this project deployed, because standing one up is a one-off that belongs with the AEM
-project, not with a test run. Bring one up first, then:
+`npm test` expects a local SDK author that already runs with this project deployed. Use your
+own author, or make a new one from the AEM SDK (Maven and Java 21):
+
+```bash
+bash scripts/build-packages.sh /tmp/packages                             # connector and test site
+bash scripts/provision-aem.sh aem-sdk-XXX.zip /tmp/packages ~/aem-e2e    # start AEM, install both
+```
+
+The test site is `/content/cerose2e/us/en`, with the template
+`/conf/cerose2e/settings/wcm/templates/page-content`. Then:
 
 ```bash
 npm install                    # here (tests/e2e)
@@ -54,7 +60,8 @@ The specs resolve real Ceros experience URLs, so whatever runs the suite must re
 - `place-component`: an author inserts the component through Insert into an empty container.
 - `experience-picker`: Browse lists the account's experiences, and picking one stores its manifest.
   A failed load shows an error, and with no key Browse is not offered.
-- `published-render`: fetch, inline and embed each render the experience with `wcmmode=disabled`, AEM's View as Published.
+- `published-render`: fetch, inline and embed each render the experience with `wcmmode=disabled`, AEM's View as Published,
+  and also together on one page. A missing experience shows an error (fetch) or stops the save (inline).
 - `stored-copies`: Store fetches a copy into the DAM and HTML Import unpacks an export there.
   Either way the published page renders it with every host but AEM blocked.
 - `platform-contract`: a tripwire for the AEM hooks the other specs rely on.
@@ -152,6 +159,27 @@ quickstart, so a Tier 3 break is the first thing to suspect after an SDK refresh
 ## CI
 
 `.github/workflows/e2e-lint.yml` runs the type-check, lint and format checks for this
-folder only. The specs themselves need an AEM author, which a public runner cannot
-provision: the AEM SDK is Adobe-licensed and needs a signed-in download. So they run
-locally.
+folder. `.github/workflows/e2e-tests.yml` runs on each pull request:
+
+1. **Build connector & test site** builds the connector and a site from Adobe's AEM Project
+   Archetype. It needs no secret.
+2. **Playwright e2e (AEM author)** starts an AEM author from the SDK on the runner, installs
+   both packages, and runs the suite. Without `AEM_SDK_URL` this job is skipped, and the
+   first job shows a warning.
+
+| Secret              | Purpose                                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| `AEM_SDK_URL`       | Where the runner downloads `aem-sdk-XXX.zip`.                                                |
+| `AEM_SDK_TOKEN`     | Optional. Sent as a Bearer token with that download. Read access to that one repo is enough. |
+| `E2E_CEROS_API_KEY` | Optional. Without it, the picker's happy path skips.                                         |
+
+`AEM_SDK_URL` can be, for example, an asset of a release in a private GitHub repository:
+`https://api.github.com/repos/<owner>/<private repo>/releases/assets/<id>`.
+
+Adobe licenses the SDK and it needs a signed-in download, so it must stay in a private
+location. This repository is public: never put the SDK or an AEM directory in it, in an
+Actions cache or in an artifact. Pull requests from forks get no secrets, so AEM does not run
+for them.
+
+A skipped job counts as passed for a required check. Make the AEM job required only when the
+SDK is in place.

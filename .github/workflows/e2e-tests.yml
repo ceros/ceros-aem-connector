@@ -1,0 +1,139 @@
+name: E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      ceros_env:
+        description: Ceros dev environment the suite targets
+        type: string
+        default: latest
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Build connector & test site
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      has_sdk: ${{ steps.sdk.outputs.configured }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Build the packages
+        run: bash tests/e2e/scripts/build-packages.sh "$RUNNER_TEMP/packages"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aem-packages
+          path: ${{ runner.temp }}/packages
+          retention-days: 1
+          if-no-files-found: error
+
+      # A job condition cannot read secrets, so this step reports whether the SDK is there.
+      - name: Check for the AEM SDK
+        id: sdk
+        env:
+          AEM_SDK_URL: ${{ secrets.AEM_SDK_URL }}
+        run: |
+          if [ -n "$AEM_SDK_URL" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=AEM e2e tests did not run::The AEM_SDK_URL secret is not available. See tests/e2e/README.md."
+          fi
+
+  e2e:
+    name: Playwright e2e (AEM author)
+    needs: packages
+    if: needs.packages.outputs.has_sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      E2E_AEM_SITE_ROOT: /content/cerose2e/us/en
+      E2E_AEM_PAGE_TEMPLATE: /conf/cerose2e/settings/wcm/templates/page-content
+      E2E_CEROS_ENV: ${{ inputs.ceros_env || 'latest' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: aem-packages
+          path: ${{ runner.temp }}/packages
+
+      # Adobe licenses the SDK, and this repository is public. Do not put the SDK or the AEM
+      # directory in a cache or an artifact: other people can download both.
+      - name: Download the AEM SDK
+        env:
+          AEM_SDK_URL: ${{ secrets.AEM_SDK_URL }}
+          AEM_SDK_TOKEN: ${{ secrets.AEM_SDK_TOKEN }}
+        run: |
+          headers=(-H 'Accept: application/octet-stream')
+          if [ -n "$AEM_SDK_TOKEN" ]; then headers+=(-H "Authorization: Bearer $AEM_SDK_TOKEN"); fi
+          curl -sSfL --retry 3 "${headers[@]}" -o "$RUNNER_TEMP/aem-sdk.zip" "$AEM_SDK_URL"
+
+      - name: Start AEM and install the packages
+        run: >-
+          bash tests/e2e/scripts/provision-aem.sh
+          "$RUNNER_TEMP/aem-sdk.zip" "$RUNNER_TEMP/packages" "$RUNNER_TEMP/aem"
+
+      - name: Install e2e dependencies
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chrome
+
+      - name: Point the experience picker at Ceros
+        working-directory: tests/e2e
+        env:
+          E2E_CEROS_API_KEY: ${{ secrets.E2E_CEROS_API_KEY }}
+        run: bash scripts/bootstrap-aem.sh
+
+      - name: Run the suite
+        working-directory: tests/e2e
+        env:
+          E2E_CEROS_API_KEY: ${{ secrets.E2E_CEROS_API_KEY }}
+        run: npm test
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Show the AEM error log
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/aem/crx-quickstart/logs/error.log" || true
