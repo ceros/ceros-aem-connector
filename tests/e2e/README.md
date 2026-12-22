@@ -165,16 +165,18 @@ folder. `.github/workflows/e2e-tests.yml` runs on each pull request:
 1. **Build connector & test site** builds the connector and a site from Adobe's AEM Project
    Archetype. It needs no secret.
 2. **Playwright e2e (AEM author)** starts an AEM author from the SDK on the runner, installs
-   both packages, and runs the suite. Without `AEM_SDK_URL` this job is skipped, and the
+   both packages, and runs the suite. Without the settings below, this job is skipped, and the
    first job shows a warning.
 
-| Secret          | Purpose                                                                                      |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| `AEM_SDK_URL`   | Where the runner downloads `aem-sdk-XXX.zip`.                                                |
-| `AEM_SDK_TOKEN` | Optional. Sent as a Bearer token with that download. Read access to that one repo is enough. |
+The SDK is a release asset in a private GitHub repository. A GitHub App with one permission,
+Contents read-only, is installed on only that repository. Each run gets a token from the app,
+which is revoked when the job ends.
 
-`AEM_SDK_URL` can be, for example, an asset of a release in a private GitHub repository:
-`https://api.github.com/repos/<owner>/<private repo>/releases/assets/<id>`.
+| Setting                   | Kind     | Value                                                                          |
+| ------------------------- | -------- | ------------------------------------------------------------------------------ |
+| `AEM_SDK_URL`             | Secret   | `https://api.github.com/repos/<owner>/<private repo>/releases/assets/<id>`     |
+| `AEM_SDK_APP_CLIENT_ID`   | Variable | The client ID of the app                                                       |
+| `AEM_SDK_APP_PRIVATE_KEY` | Secret   | A private key of the app. It does not expire: delete it in the app to stop it. |
 
 Adobe licenses the SDK and it needs a signed-in download, so it must stay in a private
 location. This repository is public: never put the SDK or an AEM directory in it, in an

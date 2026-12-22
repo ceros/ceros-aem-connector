@@ -50,12 +50,14 @@ jobs:
         id: sdk
         env:
           AEM_SDK_URL: ${{ secrets.AEM_SDK_URL }}
+          APP_CLIENT_ID: ${{ vars.AEM_SDK_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AEM_SDK_APP_PRIVATE_KEY }}
         run: |
-          if [ -n "$AEM_SDK_URL" ]; then
+          if [ -n "$AEM_SDK_URL" ] && [ -n "$APP_CLIENT_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=AEM e2e tests did not run::The AEM_SDK_URL secret is not available. See tests/e2e/README.md."
+            echo "::warning title=AEM e2e tests did not run::The AEM SDK settings are not available. See tests/e2e/README.md."
           fi
 
   e2e:
@@ -89,16 +91,26 @@ jobs:
           name: aem-packages
           path: ${{ runner.temp }}/packages
 
+      # The app is installed only on the repository that holds the SDK.
+      - name: Get a token to read the AEM SDK
+        id: sdk-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AEM_SDK_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AEM_SDK_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+
       # Adobe licenses the SDK, and this repository is public. Do not put the SDK or the AEM
       # directory in a cache or an artifact: other people can download both.
       - name: Download the AEM SDK
         env:
           AEM_SDK_URL: ${{ secrets.AEM_SDK_URL }}
-          AEM_SDK_TOKEN: ${{ secrets.AEM_SDK_TOKEN }}
-        run: |
-          headers=(-H 'Accept: application/octet-stream')
-          if [ -n "$AEM_SDK_TOKEN" ]; then headers+=(-H "Authorization: Bearer $AEM_SDK_TOKEN"); fi
-          curl -sSfL --retry 3 "${headers[@]}" -o "$RUNNER_TEMP/aem-sdk.zip" "$AEM_SDK_URL"
+          AEM_SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: >-
+          curl -sSfL --retry 3
+          -H 'Accept: application/octet-stream' -H "Authorization: Bearer $AEM_SDK_TOKEN"
+          -o "$RUNNER_TEMP/aem-sdk.zip" "$AEM_SDK_URL"
 
       - name: Start AEM and install the packages
         run: >-
