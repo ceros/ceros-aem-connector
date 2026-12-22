@@ -79,11 +79,9 @@ export class CerosFlexDialogActions {
     })
   }
 
-  /** Pick an experience through the Browse picker, which fills the URL field and closes. */
+  /** Pick an experience in the open Browse picker, which fills the URL field and closes. */
   async pickExperience(picker: ExperiencePicker, name: string): Promise<void> {
     await base.step(`Pick "${name}" from the experience picker`, async () => {
-      await this.dialog.browseButton.click()
-      await picker.waitForOpen()
       await picker.searchInput.fill(name)
       await picker.experience(name).click()
       await picker.root.waitFor({ state: 'detached', timeout: TIMEOUTS.SHORT })

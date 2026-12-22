@@ -111,16 +111,12 @@ jobs:
           npm ci
           npx playwright install --with-deps chrome
 
-      - name: Point the experience picker at Ceros
+      - name: Configure the connector for the tests
         working-directory: tests/e2e
-        env:
-          E2E_CEROS_API_KEY: ${{ secrets.E2E_CEROS_API_KEY }}
         run: bash scripts/bootstrap-aem.sh
 
       - name: Run the suite
         working-directory: tests/e2e
-        env:
-          E2E_CEROS_API_KEY: ${{ secrets.E2E_CEROS_API_KEY }}
         run: npm test
 
       - name: Upload Playwright report

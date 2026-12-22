@@ -4,13 +4,16 @@ import path from 'node:path'
 import { AUTH_STORAGE_STATE } from '@constants/paths'
 import { TIMEOUTS } from '@constants/timeouts'
 import { BASE_URL, aemPassword, aemUser } from '@utils/env-utils'
+import { startFakeFlexApi } from '@utils/fake-flex-api'
 
 /**
  * Fail fast if the author is unreachable, then sign in once and persist the session to
  * AUTH_STORAGE_STATE. Browser contexts reuse it via `storageState`; the REST fixture
  * loads the same file, so nothing logs in per test.
+ *
+ * Also runs the fake Flex API for the experience picker; the returned function stops it.
  */
-export default async function globalSetup(): Promise<void> {
+export default async function globalSetup(): Promise<() => Promise<void>> {
   await assertAuthorReachable()
 
   // Installed Google Chrome, matching the project's channel. Launching plain chromium here
@@ -33,6 +36,8 @@ export default async function globalSetup(): Promise<void> {
 
   await assertSessionWorks()
   await suppressEditorOnboarding()
+
+  return startFakeFlexApi()
 }
 
 /**

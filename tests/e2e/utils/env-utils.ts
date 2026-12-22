@@ -60,6 +60,9 @@ export const cerosEnv = (): string => process.env.E2E_CEROS_ENV?.trim() || 'late
  */
 export const CEROS_FLEX_EXPERIENCE_NAME = 'Inclusion and Leadership'
 
+/** In the fake API's account too, but not published, so the picker must leave it out. */
+export const UNPUBLISHED_EXPERIENCE_NAME = 'Inclusion and Leadership draft'
+
 export const cerosFlexExperienceUrl = (): string =>
   `https://automation.${cerosEnv()}.cerosdev.site/inclusion-and-leadership`
 
@@ -70,6 +73,7 @@ export const cerosFlexExperienceUrl = (): string =>
  */
 export const cerosFlexManifestUrl = (): string => `${cerosFlexExperienceUrl()}/manifest.v1.json`
 
-/** Bearer key for that env. Required only by flows that browse the account. */
-export const cerosApiKey = (): string | undefined =>
-  process.env.E2E_CEROS_API_KEY?.trim() || undefined
+/** Not a secret: only the fake Flex API accepts it. bootstrap-aem.sh writes the same value. */
+export const FLEX_API_KEY = 'e2e-not-a-secret'
+
+export const flexApiPort = (): number => Number(process.env.E2E_FLEX_API_PORT?.trim() || 4599)

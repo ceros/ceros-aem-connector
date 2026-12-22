@@ -46,8 +46,8 @@ npm test
    has not been deployed to that author yet.
 3. Adds `cerosdev.site` to the domains that the connector trusts. The default is the
    production domain only, and the test experiences are on a development domain.
-4. When `E2E_CEROS_API_KEY` is set, writes the experience picker's OSGi config (API key,
-   API host and view host, derived from `E2E_CEROS_ENV`).
+4. Points the experience picker at the fake Flex API that the suite runs
+   (`utils/fake-flex-api.ts`), so no API key is necessary.
 
 So it is not read-only: steps 3 and 4 change the author's configuration through the Felix
 web console. It targets a local SDK author only, because AEM as a Cloud Service has no web
@@ -86,9 +86,7 @@ npm run format:check
 local author. Real environment variables take precedence over the file.
 
 `E2E_AEM_SITE_ROOT` and `E2E_AEM_PAGE_TEMPLATE` can be any site whose template allows the
-Ceros Flex component, for example an AEM Project Archetype site. Bootstrap writes
-`E2E_CEROS_API_KEY` into the author's "Ceros Flex API Service" OSGi config; unset, the
-picker's happy path skips. Its failure cases fake the picker endpoints and need no key.
+Ceros Flex component, for example an AEM Project Archetype site.
 
 Login is once-per-run: global setup signs in with `E2E_AEM_USER` / `E2E_AEM_PASSWORD` and
 persists the session, which authenticates both the browser and the REST calls.
@@ -100,7 +98,7 @@ persists the session, which authenticates both the browser and the REST calls.
 | `E2E_AEM_SITE_ROOT`                 | none                        | The site test pages are created under. No default.                     |
 | `E2E_AEM_PAGE_TEMPLATE`             | none                        | That site's editable template. No default.                             |
 | `E2E_CEROS_ENV`                     | `latest`                    | The Ceros dev environment; the experience URLs derive from it.         |
-| `E2E_CEROS_API_KEY`                 | none                        | Bearer key for that env (a secret). The picker happy path needs it.    |
+| `E2E_FLEX_API_PORT`                 | `4599`                      | Local port of the fake Flex API that the picker reads.                 |
 | `E2E_TIMEOUT_*`                     | see `constants/timeouts.ts` | Override any timeout tier, in milliseconds.                            |
 
 ## Conventions
@@ -170,11 +168,10 @@ folder. `.github/workflows/e2e-tests.yml` runs on each pull request:
    both packages, and runs the suite. Without `AEM_SDK_URL` this job is skipped, and the
    first job shows a warning.
 
-| Secret              | Purpose                                                                                      |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| `AEM_SDK_URL`       | Where the runner downloads `aem-sdk-XXX.zip`.                                                |
-| `AEM_SDK_TOKEN`     | Optional. Sent as a Bearer token with that download. Read access to that one repo is enough. |
-| `E2E_CEROS_API_KEY` | Optional. Without it, the picker's happy path skips.                                         |
+| Secret          | Purpose                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `AEM_SDK_URL`   | Where the runner downloads `aem-sdk-XXX.zip`.                                                |
+| `AEM_SDK_TOKEN` | Optional. Sent as a Bearer token with that download. Read access to that one repo is enough. |
 
 `AEM_SDK_URL` can be, for example, an asset of a release in a private GitHub repository:
 `https://api.github.com/repos/<owner>/<private repo>/releases/assets/<id>`.
