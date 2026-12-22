@@ -165,12 +165,12 @@ folder. `.github/workflows/e2e-tests.yml` runs on each pull request:
 1. **Build connector & test site** builds the connector and a site from Adobe's AEM Project
    Archetype. It needs no secret.
 2. **Playwright e2e (AEM author)** starts an AEM author from the SDK on the runner, installs
-   both packages, and runs the suite. Without the settings below, this job is skipped, and the
-   first job shows a warning.
+   both packages, and runs the suite. Without the settings below, this job is skipped, and
+   **Check the AEM SDK settings** shows a warning.
 
 The SDK is a release asset in a private GitHub repository. A GitHub App with one permission,
-Contents read-only, is installed on only that repository. Each run gets a token from the app,
-which is revoked when the job ends.
+Contents read-only, is installed on only that repository. Each run gets a token from the app
+for that repository, which is revoked when the job ends. The build job does not get the key.
 
 | Setting                   | Kind     | Value                                                                          |
 | ------------------------- | -------- | ------------------------------------------------------------------------------ |
