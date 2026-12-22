@@ -48,7 +48,16 @@ export async function createPageWithComponent(
   label: string,
 ): Promise<CreatedPage> {
   const path = await createPage(request, title, label)
-  const componentPath = `${path}/${CONTENT_CONTAINER}/cerosflex`
+  return { path, componentPath: await addComponent(request, path, 'cerosflex') }
+}
+
+/** Add an unconfigured Ceros Flex component to a page's container and return its path. */
+export async function addComponent(
+  request: APIRequestContext,
+  pagePath: string,
+  name: string,
+): Promise<string> {
+  const componentPath = `${pagePath}/${CONTENT_CONTAINER}/${name}`
 
   const node = await request.post(componentPath, {
     form: {
@@ -60,7 +69,7 @@ export async function createPageWithComponent(
     throw new Error(`component insert failed at ${componentPath}: ${await errorDetail(node)}`)
   }
 
-  return { path, componentPath }
+  return componentPath
 }
 
 /** Write component properties directly, for specs whose subject is render, not the dialog. */

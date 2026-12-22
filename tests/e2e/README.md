@@ -3,8 +3,7 @@
 Playwright tests for the Ceros Flex component in the AEM author environment, run against
 a local AEM author instance.
 
-**The specs are not run in CI.** They need a running AEM author, a browser and network
-access to a Ceros environment. See [CI](#ci) below.
+They run in GitHub Actions when the repository has the AEM SDK. See [CI](#ci) below.
 
 ## Layout
 
@@ -15,15 +14,22 @@ pages/       page objects: locators and readiness waits, no assertions
 actions/     multi-step workflows composed from page objects
 utils/       REST client, environment helpers
 tests/       specs
-scripts/     bootstrap-aem.sh
+scripts/     build-packages.sh, provision-aem.sh, bootstrap-aem.sh
 data/        a real Ceros HTML export, the HTML Import input
 ```
 
 ## Prerequisites
 
-**The suite does not provision AEM.** It expects a local SDK author already running with
-this project deployed, because standing one up is a one-off that belongs with the AEM
-project, not with a test run. Bring one up first, then:
+`npm test` expects a local SDK author that already runs with this project deployed. Use your
+own author, or make a new one from the AEM SDK (Maven and Java 21):
+
+```bash
+bash scripts/build-packages.sh /tmp/packages                             # connector and test site
+bash scripts/provision-aem.sh aem-sdk-XXX.zip /tmp/packages ~/aem-e2e    # start AEM, install both
+```
+
+The test site is `/content/cerose2e/us/en`, with the template
+`/conf/cerose2e/settings/wcm/templates/page-content`. Then:
 
 ```bash
 npm install                    # here (tests/e2e)
@@ -32,17 +38,21 @@ bash scripts/bootstrap-aem.sh  # prepares .env and the author
 npm test
 ```
 
-`bootstrap-aem.sh` does three things:
+`bootstrap-aem.sh` does four things:
 
 1. Writes `.env` from `.env.example` if it is absent, then loads it.
 2. Checks that the author answers, that `/apps/connectors/ceros/components/cerosflex`
    exists, and that the site and template named in `.env` exist. If any fails, the project
    has not been deployed to that author yet.
-3. When `E2E_CEROS_API_KEY` is set, writes the experience picker's OSGi config (API key,
-   API host and view host, derived from `E2E_CEROS_ENV`) through the Felix web console.
+3. Sets the domains that the connector trusts to `ceros.site`, the default, and
+   `cerosdev.site`, where the test experiences are. Other domains are removed.
+4. Points the experience picker at the fake Flex API that the suite runs
+   (`utils/fake-flex-api.ts`), so no API key is necessary. This replaces a key that
+   the author already has.
 
-So it is not read-only: step 3 changes the author's configuration. It targets a local SDK
-author only, because AEM as a Cloud Service has no web console.
+So it is not read-only: steps 3 and 4 change the author's configuration through the Felix
+web console. It targets a local SDK author only, because AEM as a Cloud Service has no web
+console.
 
 The specs resolve real Ceros experience URLs, so whatever runs the suite must reach the
 `E2E_CEROS_ENV` environment's hosts.
@@ -54,7 +64,8 @@ The specs resolve real Ceros experience URLs, so whatever runs the suite must re
 - `place-component`: an author inserts the component through Insert into an empty container.
 - `experience-picker`: Browse lists the account's experiences, and picking one stores its manifest.
   A failed load shows an error, and with no key Browse is not offered.
-- `published-render`: fetch, inline and embed each render the experience with `wcmmode=disabled`, AEM's View as Published.
+- `published-render`: fetch, inline and embed each render the experience with `wcmmode=disabled`, AEM's View as Published,
+  and also together on one page. A missing experience shows an error (fetch) or stops the save (inline).
 - `stored-copies`: Store fetches a copy into the DAM and HTML Import unpacks an export there.
   Either way the published page renders it with every host but AEM blocked.
 - `platform-contract`: a tripwire for the AEM hooks the other specs rely on.
@@ -76,9 +87,7 @@ npm run format:check
 local author. Real environment variables take precedence over the file.
 
 `E2E_AEM_SITE_ROOT` and `E2E_AEM_PAGE_TEMPLATE` can be any site whose template allows the
-Ceros Flex component, for example an AEM Project Archetype site. Bootstrap writes
-`E2E_CEROS_API_KEY` into the author's "Ceros Flex API Service" OSGi config; unset, the
-picker's happy path skips. Its failure cases fake the picker endpoints and need no key.
+Ceros Flex component, for example an AEM Project Archetype site.
 
 Login is once-per-run: global setup signs in with `E2E_AEM_USER` / `E2E_AEM_PASSWORD` and
 persists the session, which authenticates both the browser and the REST calls.
@@ -90,7 +99,7 @@ persists the session, which authenticates both the browser and the REST calls.
 | `E2E_AEM_SITE_ROOT`                 | none                        | The site test pages are created under. No default.                     |
 | `E2E_AEM_PAGE_TEMPLATE`             | none                        | That site's editable template. No default.                             |
 | `E2E_CEROS_ENV`                     | `latest`                    | The Ceros dev environment; the experience URLs derive from it.         |
-| `E2E_CEROS_API_KEY`                 | none                        | Bearer key for that env (a secret). The picker happy path needs it.    |
+| `E2E_FLEX_API_PORT`                 | `4599`                      | Local port of the fake Flex API that the picker reads.                 |
 | `E2E_TIMEOUT_*`                     | see `constants/timeouts.ts` | Override any timeout tier, in milliseconds.                            |
 
 ## Conventions
@@ -152,6 +161,30 @@ quickstart, so a Tier 3 break is the first thing to suspect after an SDK refresh
 ## CI
 
 `.github/workflows/e2e-lint.yml` runs the type-check, lint and format checks for this
-folder only. The specs themselves need an AEM author, which a public runner cannot
-provision: the AEM SDK is Adobe-licensed and needs a signed-in download. So they run
-locally.
+folder. `.github/workflows/e2e-tests.yml` runs on each pull request:
+
+1. **Build connector & test site** builds the connector and a site from Adobe's AEM Project
+   Archetype. It needs no secret.
+2. **Playwright e2e (AEM author)** starts an AEM author from the SDK on the runner, installs
+   both packages, and runs the suite. Without the settings below,
+   **Check the AEM SDK settings** fails. For a fork it shows a warning, and this job is skipped.
+
+The SDK is a release asset in a private GitHub repository. A GitHub App with one permission,
+Contents read-only, is installed on only that repository. Each run gets a token from the app
+for that repository, which is revoked when the job ends. The build job does not get the key.
+
+| Setting                   | Kind     | Value                                                                          |
+| ------------------------- | -------- | ------------------------------------------------------------------------------ |
+| `AEM_SDK_URL`             | Secret   | `https://api.github.com/repos/<owner>/<private repo>/releases/assets/<id>`     |
+| `AEM_SDK_APP_CLIENT_ID`   | Variable | The client ID of the app                                                       |
+| `AEM_SDK_APP_PRIVATE_KEY` | Secret   | A private key of the app. It does not expire: delete it in the app to stop it. |
+
+Adobe licenses the SDK and it needs a signed-in download, so it must stay in a private
+location. This repository is public: never put the SDK or an AEM directory in it, in an
+Actions cache or in an artifact. For the same reason the suite records no Playwright traces in
+CI, because a trace holds copies of AEM's own scripts. Pull requests from forks and
+from Dependabot get no secrets, so AEM does not run for them.
+
+A skipped job counts as passed for a required check, and the AEM job is skipped when a job
+before it fails. To block a merge, make all three jobs required: **Check the AEM SDK settings**,
+**Build connector & test site** and **Playwright e2e (AEM author)**.

@@ -2,7 +2,11 @@ import { expect, test } from '@fixtures/fixtures'
 import { CerosFlexDialogActions } from '@actions/ceros-flex-dialog-actions'
 import { PageEditorActions } from '@actions/page-editor-actions'
 import { NOTICE, PICKER_ENDPOINT } from '@constants/ceros-flex-constants'
-import { CEROS_FLEX_EXPERIENCE_NAME, cerosApiKey, cerosFlexManifestUrl } from '@utils/env-utils'
+import {
+  CEROS_FLEX_EXPERIENCE_NAME,
+  UNPUBLISHED_EXPERIENCE_NAME,
+  cerosFlexManifestUrl,
+} from '@utils/env-utils'
 import { readNode } from '@utils/aem-rest-client'
 import { TAGS } from '@utils/test-tags'
 
@@ -10,11 +14,9 @@ import { TAGS } from '@utils/test-tags'
  * The account-browse path: Browse lists the account's published experiences through the
  * Flex API, and picking one fills the URL field with its manifest. Its failures are
  * silent (an empty tree, or no Browse button at all), so only an end-to-end pick shows
- * them. Needs the instance configured with E2E_CEROS_API_KEY; bootstrap-aem.sh does that.
+ * them. The account comes from the fake Flex API; bootstrap-aem.sh points the author at it.
  */
 test.describe('Experience picker', { tag: [TAGS.cerosFlex, TAGS.picker] }, () => {
-  test.skip(!cerosApiKey(), 'E2E_CEROS_API_KEY is not set, so the picker has no account')
-
   test('picks an experience from the account and stores its manifest', async ({
     page,
     editor,
@@ -23,6 +25,16 @@ test.describe('Experience picker', { tag: [TAGS.cerosFlex, TAGS.picker] }, () =>
   }) => {
     await PageEditorActions.for(page).openComponentDialog(editor, authoredPage.componentPath)
     const actions = CerosFlexDialogActions.for(editor.cerosFlexDialog)
+
+    await test.step('The picker leaves out an unpublished experience', async () => {
+      const { experiencePicker, cerosFlexDialog } = editor
+      await cerosFlexDialog.browseButton.click()
+      await experiencePicker.waitForOpen()
+      // Both names match this search, which also opens the folder that holds them.
+      await experiencePicker.searchInput.fill(CEROS_FLEX_EXPERIENCE_NAME)
+      await expect(experiencePicker.experience(CEROS_FLEX_EXPERIENCE_NAME)).toBeVisible()
+      await expect(experiencePicker.experience(UNPUBLISHED_EXPERIENCE_NAME)).toHaveCount(0)
+    })
 
     await actions.pickExperience(editor.experiencePicker, CEROS_FLEX_EXPERIENCE_NAME)
     await expect(editor.cerosFlexDialog.manifestUrlInput).toHaveValue(cerosFlexManifestUrl())

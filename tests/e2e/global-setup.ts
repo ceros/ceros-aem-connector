@@ -3,15 +3,19 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { AUTH_STORAGE_STATE } from '@constants/paths'
 import { TIMEOUTS } from '@constants/timeouts'
-import { BASE_URL, aemPassword, aemUser } from '@utils/env-utils'
+import { BASE_URL, aemPassword, aemUser, cerosEnv, cerosFlexManifestUrl } from '@utils/env-utils'
+import { startFakeFlexApi } from '@utils/fake-flex-api'
 
 /**
  * Fail fast if the author is unreachable, then sign in once and persist the session to
  * AUTH_STORAGE_STATE. Browser contexts reuse it via `storageState`; the REST fixture
  * loads the same file, so nothing logs in per test.
+ *
+ * Also runs the fake Flex API for the experience picker; the returned function stops it.
  */
-export default async function globalSetup(): Promise<void> {
+export default async function globalSetup(): Promise<() => Promise<void>> {
   await assertAuthorReachable()
+  await assertExperienceOnline()
 
   // Installed Google Chrome, matching the project's channel. Launching plain chromium here
   // would need Playwright's bundled shell downloaded for one login.
@@ -33,6 +37,8 @@ export default async function globalSetup(): Promise<void> {
 
   await assertSessionWorks()
   await suppressEditorOnboarding()
+
+  return startFakeFlexApi()
 }
 
 /**
@@ -85,6 +91,24 @@ async function assertAuthorReachable(): Promise<void> {
   throw new Error(
     `AEM author is not reachable at ${BASE_URL} (${detail}).\n` +
       `Start the author first, or point BASE_URL elsewhere.`,
+  )
+}
+
+/** Without the test experience, AEM refuses the saves with a 409 that looks like its own fault. */
+async function assertExperienceOnline(): Promise<void> {
+  const url = cerosFlexManifestUrl()
+  let detail: string
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUTS.MEDIUM) })
+    if (response.ok) return
+    detail = `responded ${response.status}`
+  } catch (error) {
+    detail = error instanceof Error ? error.message : String(error)
+  }
+
+  throw new Error(
+    `The Ceros test experience is not available at ${url} (${detail}).\n` +
+      `The cause is the Ceros "${cerosEnv()}" environment, not the connector or AEM.`,
   )
 }
 

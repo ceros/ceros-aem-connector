@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Check a local author is ready for the suite, and point the experience picker at the
-# Ceros env in .env. Provisioning the instance itself is out of scope: see README.md.
+# Check a local author is ready for the suite, and configure the connector for the tests.
+# To start a new author, use provision-aem.sh.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.."; pwd)"
@@ -42,20 +42,29 @@ pass "Ceros Flex component is deployed"
   fail "Template not found at $E2E_AEM_PAGE_TEMPLATE."
 pass "Site and template are present"
 
-if [ -z "${E2E_CEROS_API_KEY:-}" ]; then
-  printf 'E2E_CEROS_API_KEY is not set: the experience picker spec will skip.\n'
-else
-  # The picker reads its key and hosts from this OSGi config. Written through the Felix
-  # console, which a local author has and AEM as a Cloud Service does not.
+# Written through the Felix console, which a local author has and AEM as a Cloud Service
+# does not.
+write_config() {
+  local pid="$1" code
+  shift
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -u "$AUTH" -X POST \
-    "$BASE_URL/system/console/configMgr/com.ceros.services.impl.CerosAuthenticatedApiServiceImpl" \
-    --data-urlencode apply=true \
-    --data-urlencode propertylist=flexApiKey,flexApiBaseUrl,flexViewBaseUrl \
-    --data-urlencode "flexApiKey=$E2E_CEROS_API_KEY" \
-    --data-urlencode "flexApiBaseUrl=https://api-$CEROS_ENV.dev.flex.cerosdev.com" \
-    --data-urlencode "flexViewBaseUrl=https://$CEROS_ENV.cerosdev.site")
-  [[ "$code" =~ ^(200|302)$ ]] || fail "Could not write the picker config (HTTP $code)."
-  pass "Experience picker points at $CEROS_ENV"
-fi
+    "$BASE_URL/system/console/configMgr/$pid" --data-urlencode apply=true "$@")
+  [[ "$code" =~ ^(200|302)$ ]] || fail "Could not write the config $pid (HTTP $code)."
+}
+
+# The connector trusts only the production domain until it is told otherwise.
+write_config com.ceros.services.impl.CerosManifestServiceImpl \
+  --data-urlencode propertylist=cerosOwnedDomains \
+  --data-urlencode cerosOwnedDomains=ceros.site \
+  --data-urlencode cerosOwnedDomains=cerosdev.site
+pass "The connector accepts experiences from ceros.site and cerosdev.site"
+
+# The suite runs a fake Flex API on this port, which accepts only this key.
+write_config com.ceros.services.impl.CerosAuthenticatedApiServiceImpl \
+  --data-urlencode propertylist=flexApiKey,flexApiBaseUrl,flexViewBaseUrl \
+  --data-urlencode flexApiKey=e2e-not-a-secret \
+  --data-urlencode "flexApiBaseUrl=http://127.0.0.1:${E2E_FLEX_API_PORT:-4599}" \
+  --data-urlencode "flexViewBaseUrl=https://$CEROS_ENV.cerosdev.site"
+pass "The experience picker reads the suite's fake Flex API"
 
 printf '\nReady. Run the suite with: npm test\n'

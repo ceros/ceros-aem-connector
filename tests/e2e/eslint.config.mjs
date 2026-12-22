@@ -24,12 +24,6 @@ export default tseslint.config(
     },
   },
   {
-    // The picker needs an API key, so it skips itself when one is absent. That is the
-    // intended behaviour, not a forgotten skip.
-    files: ['tests/experience-picker.spec.ts'],
-    rules: { 'playwright/no-skipped-test': 'off' },
-  },
-  {
     // Assertions live in specs. Page objects, actions and fixtures hold none.
     files: ['pages/**/*.ts', 'actions/**/*.ts', 'fixtures/**/*.ts'],
     rules: {

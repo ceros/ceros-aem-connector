@@ -1,0 +1,174 @@
+name: E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      ceros_env:
+        description: Ceros dev environment the suite targets
+        type: string
+        default: latest
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A job condition cannot read secrets. This is a separate job so that the build, which runs
+  # third-party Maven code, never receives the key of the app.
+  sdk:
+    name: Check the AEM SDK settings
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - id: check
+        env:
+          CONFIGURED: ${{ secrets.AEM_SDK_URL != '' && secrets.AEM_SDK_APP_PRIVATE_KEY != '' && vars.AEM_SDK_APP_CLIENT_ID != '' }}
+          # GitHub gives no secrets to these, so the tests cannot run for them.
+          NO_SECRETS: ${{ github.event.repository.fork || github.event.pull_request.head.repo.fork || github.actor == 'dependabot[bot]' }}
+        run: |
+          echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          [ "$CONFIGURED" != true ] || exit 0
+          message="The AEM SDK settings are not available. See tests/e2e/README.md."
+          if [ "$NO_SECRETS" = true ]; then
+            echo "::warning title=AEM e2e tests did not run::$message"
+          else
+            echo "::error title=AEM e2e tests cannot run::$message"
+            exit 1
+          fi
+
+  packages:
+    name: Build connector & test site
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Build the packages
+        run: bash tests/e2e/scripts/build-packages.sh "$RUNNER_TEMP/packages"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aem-packages
+          path: ${{ runner.temp }}/packages
+          retention-days: 7
+          if-no-files-found: error
+
+  e2e:
+    name: Playwright e2e (AEM author)
+    needs: [sdk, packages]
+    if: needs.sdk.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      E2E_AEM_SITE_ROOT: /content/cerose2e/us/en
+      E2E_AEM_PAGE_TEMPLATE: /conf/cerose2e/settings/wcm/templates/page-content
+      E2E_CEROS_ENV: ${{ inputs.ceros_env || 'latest' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: aem-packages
+          path: ${{ runner.temp }}/packages
+
+      # The token must not cover more than this repository, and an empty name covers all of them.
+      - name: Get the name of the SDK repository
+        id: sdk-repo
+        env:
+          AEM_SDK_URL: ${{ secrets.AEM_SDK_URL }}
+        run: |
+          name=$(printf '%s' "$AEM_SDK_URL" | sed -nE 's#^https://api\.github\.com/repos/[^/]+/([A-Za-z0-9._-]+)/releases/assets/[0-9]+$#\1#p')
+          if [ -z "$name" ]; then echo "::error::AEM_SDK_URL is not a release asset URL."; exit 1; fi
+          echo "::add-mask::$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Get a token to read the AEM SDK
+        id: sdk-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.AEM_SDK_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AEM_SDK_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.sdk-repo.outputs.name }}
+          permission-contents: read
+
+      # Adobe licenses the SDK, and this repository is public. Do not put the SDK or the AEM
+      # directory in a cache or an artifact: other people can download both.
+      - name: Download the AEM SDK
+        env:
+          AEM_SDK_URL: ${{ secrets.AEM_SDK_URL }}
+          AEM_SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: >-
+          curl -sSfL --retry 3
+          -H 'Accept: application/octet-stream' -H "Authorization: Bearer $AEM_SDK_TOKEN"
+          -o "$RUNNER_TEMP/aem-sdk.zip" "$AEM_SDK_URL"
+
+      - name: Start AEM and install the packages
+        run: >-
+          bash tests/e2e/scripts/provision-aem.sh
+          "$RUNNER_TEMP/aem-sdk.zip" "$RUNNER_TEMP/packages" "$RUNNER_TEMP/aem"
+
+      - name: Install e2e dependencies
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chrome
+
+      - name: Configure the connector for the tests
+        working-directory: tests/e2e
+        run: bash scripts/bootstrap-aem.sh
+
+      - name: Run the suite
+        working-directory: tests/e2e
+        run: npm test
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Show the AEM error log
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/aem/crx-quickstart/logs/error.log"
+          echo "Two tests ask for inclusion-and-leadership-does-not-exist on purpose. Errors about it are expected."
+          echo "::group::Lines from the connector"
+          grep -A 5 'com\.ceros\.' "$log" | tail -n 200 || true
+          echo "::endgroup::"
+          echo "::group::End of the log"
+          tail -n 100 "$log" || true
+          echo "::endgroup::"

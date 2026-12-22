@@ -30,7 +30,8 @@ export default defineConfig({
     baseURL: BASE_URL,
     storageState: AUTH_STORAGE_STATE,
     deviceScaleFactor: 1,
-    trace: 'retain-on-failure',
+    // A trace holds copies of AEM's own scripts, and CI reports in this repository are public.
+    trace: process.env.CI ? 'off' : 'retain-on-failure',
     screenshot: 'only-on-failure',
     actionTimeout: CONFIG_TIMEOUTS.ACTION,
     navigationTimeout: CONFIG_TIMEOUTS.NAVIGATION,
