@@ -88,6 +88,13 @@ test.describe('Published render', { tag: [TAGS.cerosFlex, TAGS.render] }, () => 
     authoredPage,
     aemRequest,
   }) => {
+    // AEM's refusal does not give the reason, so save a real experience first: that shows the
+    // connector trusts this domain, and only the missing experience is left to refuse.
+    await configureComponent(aemRequest, authoredPage.componentPath, {
+      cerosMode: DELIVERY_MODE.inline,
+      manifestUrl: cerosFlexManifestUrl(),
+    })
+
     await expect(
       configureComponent(aemRequest, authoredPage.componentPath, {
         cerosMode: DELIVERY_MODE.inline,
@@ -96,6 +103,6 @@ test.describe('Published render', { tag: [TAGS.cerosFlex, TAGS.render] }, () => 
     ).rejects.toThrow(/configure failed/)
 
     const stored = await readNode(aemRequest, authoredPage.componentPath)
-    expect(stored).not.toHaveProperty('manifestUrl')
+    expect(stored).toHaveProperty('manifestUrl', cerosFlexManifestUrl())
   })
 })

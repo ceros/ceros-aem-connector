@@ -38,17 +38,20 @@ bash scripts/bootstrap-aem.sh  # prepares .env and the author
 npm test
 ```
 
-`bootstrap-aem.sh` does three things:
+`bootstrap-aem.sh` does four things:
 
 1. Writes `.env` from `.env.example` if it is absent, then loads it.
 2. Checks that the author answers, that `/apps/connectors/ceros/components/cerosflex`
    exists, and that the site and template named in `.env` exist. If any fails, the project
    has not been deployed to that author yet.
-3. When `E2E_CEROS_API_KEY` is set, writes the experience picker's OSGi config (API key,
-   API host and view host, derived from `E2E_CEROS_ENV`) through the Felix web console.
+3. Adds `cerosdev.site` to the domains that the connector trusts. The default is the
+   production domain only, and the test experiences are on a development domain.
+4. When `E2E_CEROS_API_KEY` is set, writes the experience picker's OSGi config (API key,
+   API host and view host, derived from `E2E_CEROS_ENV`).
 
-So it is not read-only: step 3 changes the author's configuration. It targets a local SDK
-author only, because AEM as a Cloud Service has no web console.
+So it is not read-only: steps 3 and 4 change the author's configuration through the Felix
+web console. It targets a local SDK author only, because AEM as a Cloud Service has no web
+console.
 
 The specs resolve real Ceros experience URLs, so whatever runs the suite must reach the
 `E2E_CEROS_ENV` environment's hosts.
@@ -178,8 +181,9 @@ folder. `.github/workflows/e2e-tests.yml` runs on each pull request:
 
 Adobe licenses the SDK and it needs a signed-in download, so it must stay in a private
 location. This repository is public: never put the SDK or an AEM directory in it, in an
-Actions cache or in an artifact. Pull requests from forks get no secrets, so AEM does not run
-for them.
+Actions cache or in an artifact. For the same reason the suite records no Playwright traces in
+CI, because a trace holds copies of AEM's own scripts. Pull requests from forks get no
+secrets, so AEM does not run for them.
 
 A skipped job counts as passed for a required check. Make the AEM job required only when the
 SDK is in place.

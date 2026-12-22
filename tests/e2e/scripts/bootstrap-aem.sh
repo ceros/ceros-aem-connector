@@ -42,19 +42,30 @@ pass "Ceros Flex component is deployed"
   fail "Template not found at $E2E_AEM_PAGE_TEMPLATE."
 pass "Site and template are present"
 
+# Written through the Felix console, which a local author has and AEM as a Cloud Service
+# does not.
+write_config() {
+  local pid="$1" code
+  shift
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -u "$AUTH" -X POST \
+    "$BASE_URL/system/console/configMgr/$pid" --data-urlencode apply=true "$@")
+  [[ "$code" =~ ^(200|302)$ ]] || fail "Could not write the config $pid (HTTP $code)."
+}
+
+# The connector trusts only the production domain until it is told otherwise.
+write_config com.ceros.services.impl.CerosManifestServiceImpl \
+  --data-urlencode propertylist=cerosOwnedDomains \
+  --data-urlencode cerosOwnedDomains=cerosdev.site
+pass "The connector accepts experiences from cerosdev.site"
+
 if [ -z "${E2E_CEROS_API_KEY:-}" ]; then
   printf 'E2E_CEROS_API_KEY is not set: the experience picker spec will skip.\n'
 else
-  # The picker reads its key and hosts from this OSGi config. Written through the Felix
-  # console, which a local author has and AEM as a Cloud Service does not.
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -u "$AUTH" -X POST \
-    "$BASE_URL/system/console/configMgr/com.ceros.services.impl.CerosAuthenticatedApiServiceImpl" \
-    --data-urlencode apply=true \
+  write_config com.ceros.services.impl.CerosAuthenticatedApiServiceImpl \
     --data-urlencode propertylist=flexApiKey,flexApiBaseUrl,flexViewBaseUrl \
     --data-urlencode "flexApiKey=$E2E_CEROS_API_KEY" \
     --data-urlencode "flexApiBaseUrl=https://api-$CEROS_ENV.dev.flex.cerosdev.com" \
-    --data-urlencode "flexViewBaseUrl=https://$CEROS_ENV.cerosdev.site")
-  [[ "$code" =~ ^(200|302)$ ]] || fail "Could not write the picker config (HTTP $code)."
+    --data-urlencode "flexViewBaseUrl=https://$CEROS_ENV.cerosdev.site"
   pass "Experience picker points at $CEROS_ENV"
 fi
 

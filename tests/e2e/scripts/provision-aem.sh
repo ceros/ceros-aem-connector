@@ -43,9 +43,12 @@ esac
 # A first start asks for the admin password, unless it is given one like this.
 echo 'admin.password=admin' > "$AEM_HOME/admin.properties"
 cd "$AEM_HOME"
+# -nofork keeps this heap size and process id. The login is a default one, so listen on this
+# machine only.
 nohup java -Xmx"${AEM_HEAP:-4g}" -Djava.awt.headless=true \
   -Dadmin.password.file="$AEM_HOME/admin.properties" \
-  -jar "$JAR" -nointeractive -nobrowser > "$LOG" 2>&1 < /dev/null &
+  -jar "$JAR" -nofork -nointeractive -nobrowser \
+  -Dorg.apache.felix.http.host=127.0.0.1 > "$LOG" 2>&1 < /dev/null &
 echo $! > aem.pid
 cd - > /dev/null
 
